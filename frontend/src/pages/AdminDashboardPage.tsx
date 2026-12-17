@@ -144,26 +144,24 @@ export default function AdminDashboardPage() {
                 </p>
               </div>
 
-              {app.status === 'pending' && (
-                <div className="flex shrink-0 gap-3">
-                  <button
-                    type="button"
-                    disabled={actionId === app.id}
-                    onClick={() => void handleDecision(app.id, 'approve')}
-                    className="rounded-full bg-emerald-700 px-5 py-2 font-display text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-800 disabled:opacity-50"
-                  >
-                    {actionId === app.id ? 'Working...' : 'Approve'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={actionId === app.id}
-                    onClick={() => void handleDecision(app.id, 'reject')}
-                    className="rounded-full border-2 border-xmasred bg-white px-5 py-2 font-display text-sm font-bold text-xmasred transition-colors hover:bg-xmasred hover:text-white disabled:opacity-50"
-                  >
-                    Reject
-                  </button>
-                </div>
-              )}
+              <div className="flex shrink-0 gap-3">
+                <button
+                  type="button"
+                  disabled={actionId === app.id || app.status === 'approved'}
+                  onClick={() => void handleDecision(app.id, 'approve')}
+                  className="rounded-full bg-emerald-700 px-5 py-2 font-display text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {actionId === app.id ? 'Working...' : 'Approve'}
+                </button>
+                <button
+                  type="button"
+                  disabled={actionId === app.id || app.status === 'rejected'}
+                  onClick={() => void handleDecision(app.id, 'reject')}
+                  className="rounded-full border-2 border-xmasred bg-white px-5 py-2 font-display text-sm font-bold text-xmasred transition-colors hover:bg-xmasred hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Reject
+                </button>
+              </div>
             </article>
           ))}
         </div>

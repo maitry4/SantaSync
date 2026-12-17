@@ -1,64 +1,206 @@
 # SantaSync
 
-SantaSync is a Secret Santa & charitable wish-giving platform. This repository contains the existing landing page frontend, a FastAPI + PostgreSQL backend, role-based dashboards (`user`, `organization`, `admin`), an organization approval workflow, and local development abstractions for authentication and image storage.
+SantaSync is a festive gift-giving and charitable wish-fulfilment platform built with **React**, **TypeScript**, **FastAPI**, and **PostgreSQL**. It brings two complementary experiences together in one cohesive application:
+
+1. **Friends Secret Santa** — Host private gift exchanges across cities, share invite links, collect private participant wishlists, configure pairing restrictions, run a constraint-aware randomized draw, and reveal assignments privately.
+2. **Charitable Wish Fulfilment** — Verified organizations (such as orphanages and community shelters) publish wish requests with approximate INR budgets and delivery addresses, and everyday users can browse, discover gifts on Amazon India, commit to fulfilling a wish with delivery details, and have receipt confirmed by the organization.
 
 ---
 
-## Project Architecture
+## Features
 
-```
+### Authentication & Role-Based Access
+- **Three Roles**: `user` (Normal User), `organization` (Approved Organization), and `admin` (Platform Admin).
+- **Session Management**: `HttpOnly` cookie-based JWT sessions (`santasync_session`) with server-side PostgreSQL user lookup and role enforcement on every request.
+- **Organization Approval Workflow**: Normal users can apply as an organization; admins review pending applications and approve or reject them.
+
+### Friends Secret Santa
+- **Host Secret Santa**: Create events with name, optional description, positive gift budget, currency (default `INR`), joining deadline, and gift exchange date (`joining_deadline < exchange_date`). Automatically enrolls the host without duplication and generates a unique random invite code and shareable link (`/invite/:inviteCode`).
+- **Join Existing Events**: Preview event details via an invitation link or join manually with an invite code. Enforces joining deadlines, open event status, and duplicate-participation prevention.
+- **Private Participant Wishlists**: Participants can add, edit, and delete multiple wishlist items (item name, optional description, optional product URL) while the event is `open`. Wishlists are visible only to the owner and their assigned Secret Santa giver.
+- **Pairing Restrictions**: Participants can exclude specific co-participants in the same event (e.g., partners or family members). Self-restrictions and post-draw edits are blocked.
+- **Constraint-Aware Matching Engine**: Uses randomized backtracking with Minimum Remaining Values (MRV) and forward checking to produce a valid derangement honoring all restrictions. Runs atomically inside a database transaction (`SELECT ... FOR UPDATE`), requires at least 3 participants, and returns a clear error without partial writes if restrictions make a draw impossible.
+- **Private Assignment Reveal & Amazon Discovery**: After the draw, each participant views **Your Secret Santa Assignment** (recipient name, wishlist, budget, exchange date) and can click **Find something on Amazon** to open `https://www.amazon.in/s?k=...` with the wishlist item (or `"Gift ideas"` fallback) and event budget.
+
+### Charitable Organization Wishlists & Wish Fulfilment
+- **Organization Wish Management**: Approved organizations can publish up to **100 wish requests** with item name, optional description, approximate price in INR, delivery address, and optional product image (JPEG, PNG, WEBP up to 5 MB). Unclaimed wishes can be edited or deleted; claimed and fulfilled wishes are locked.
+- **Privacy-First Design**: Beneficiary personal details, names, and photos are never collected or displayed—only item details and delivery logistics.
+- **Browse & Claim Wishes**: Normal users can browse `available` wishes on their dashboard, use **Find something on Amazon** to search Amazon India within the approximate INR price, and commit to fulfilling a wish by providing an expected delivery date and time window.
+- **Concurrency-Safe Claiming**: Uses an atomic conditional SQL update (`UPDATE ... WHERE id = :id AND status = 'available' RETURNING id`) so two users cannot claim the same wish simultaneously.
+- **Delivery Confirmation**: Organizations view claimed wishes with the supporter's name, email, and expected delivery schedule, and can either:
+  - **Confirm Received**: Marks the wish `fulfilled`, records `fulfilled_at`, and removes it from the public available list.
+  - **Not Received**: Resets the wish back to `available`, clears claim/delivery fields, and increments `not_received_count` so another supporter can fulfil it.
+
+---
+
+## Technology Stack
+
+### Backend
+- **Python 3.11+** with **FastAPI** (`0.115.6`) & **Uvicorn** (`0.32.1`)
+- **SQLAlchemy** (`2.0.36`) & **Alembic** (`1.14.0`)
+- **PostgreSQL 17** (`psycopg2-binary==2.9.10`)
+- **Pydantic** (`2.10.3`) & **pydantic-settings** (`2.6.1`)
+- **PyJWT** (`2.10.1`), **Pillow** (`11.0.0`), **python-multipart** (`0.0.19`), **python-dotenv** (`1.0.1`)
+
+### Frontend
+- **React** (`18.3.1`) & **TypeScript** (`5.5.4`)
+- **Vite** (`5.4.2`) & **React Router DOM** (`6.28.0`)
+- **Tailwind CSS** (`3.4.10`) & **GSAP** (`3.12.5`)
+
+---
+
+## Architecture
+
+- **Frontend (`frontend/`)**: Single-page React application styled with SantaSync's parchment/cream/Christmas-red design system. Communicates with the FastAPI backend via `fetch` with `credentials: 'include'` (`src/lib/api.ts`).
+- **Backend (`backend/`)**: Modular FastAPI app organized into `api/routes` (HTTP layer), `schemas` (Pydantic validation), `services` (business logic, atomic transactions, matching engine), and `models` (SQLAlchemy ORM).
+- **Authentication Abstraction (`backend/app/services/auth_provider.py`)**: Uses `DevAuthProvider` (HS256 JWTs) when `ENV=development` and `AUTH_PROVIDER=dev`, and defines `CognitoAuthProvider` for production AWS Cognito.
+- **Storage Abstraction (`backend/app/services/storage_service.py`)**: Uses `LocalStorageBackend` to validate images with Pillow and store them under `uploads/wishlists/`, with `S3StorageBackend` defined for future Amazon S3 integration.
+
+### Directory Structure
+
+```text
 SantaSync/
-├── docker-compose.yml              # Local PostgreSQL 17 service
+├── docker-compose.yml                  # Local PostgreSQL 17 service
+├── README.md
 ├── backend/
-│   ├── alembic/                    # Database migrations
+│   ├── alembic/                        # Alembic migration scripts & env.py
 │   ├── app/
 │   │   ├── api/
-│   │   │   ├── deps.py             # Auth & role-based FastAPI dependencies
-│   │   │   └── routes/             # auth, organizations, admin, organization_wishlists
-│   │   ├── core/config.py          # Pydantic settings from .env
-│   │   ├── db/                     # SQLAlchemy base & session
-│   │   ├── models/                 # User, OrganizationApplication, Wishlist
-│   │   ├── schemas/                # Pydantic request/response schemas
-│   │   ├── scripts/                # seed_admin.py, reset_db.py
+│   │   │   ├── deps.py                 # Auth & role-based FastAPI dependencies
+│   │   │   └── routes/
+│   │   │       ├── auth.py             # /api/auth/*
+│   │   │       ├── organizations.py    # /api/organizations/*
+│   │   │       ├── admin.py            # /api/admin/*
+│   │   │       ├── organization_wishlists.py # /api/organization/wishlists/*
+│   │   │       ├── wishes.py           # /api/wishes/*
+│   │   │       └── events.py           # /api/events/* (Secret Santa)
+│   │   ├── core/config.py              # Pydantic settings from .env
+│   │   ├── db/                         # SQLAlchemy Base & SessionLocal
+│   │   ├── models/
+│   │   │   ├── user.py                 # User & UserRole
+│   │   │   ├── organization_application.py
+│   │   │   ├── wishlist.py             # Wishlist & WishStatus
+│   │   │   └── secret_santa.py         # Events, Participants, Wishlists, Restrictions, Assignments
+│   │   ├── schemas/                    # Pydantic request/response schemas
+│   │   ├── scripts/
+│   │   │   ├── seed_admin.py           # Seed ADMIN_EMAILS into PostgreSQL
+│   │   │   └── reset_db.py             # Dev-only table truncation + re-seed
 │   │   └── services/
-│   │       ├── auth_provider.py    # DevAuthProvider & CognitoAuthProvider interface
-│   │       ├── storage_service.py  # LocalStorageBackend & S3StorageBackend interface
+│   │       ├── auth_provider.py
+│   │       ├── storage_service.py
 │   │       ├── user_service.py
 │   │       ├── organization_service.py
-│   │       └── wishlist_service.py
+│   │       ├── wishlist_service.py     # Wish CRUD + atomic claiming + delivery confirmation
+│   │       ├── event_service.py        # Secret Santa event lifecycle & privacy enforcement
+│   │       └── matching_engine.py      # Constraint-aware randomized derangement solver
+│   ├── tests/
+│   │   ├── test_matching_engine.py
+│   │   └── test_wish_fulfilment.py
 │   ├── .env.example
+│   ├── alembic.ini
 │   └── requirements.txt
 └── frontend/
     ├── src/
     │   ├── components/
     │   │   ├── auth/ProtectedRoute.tsx
-    │   │   └── layout/DashboardLayout.tsx
+    │   │   ├── layout/DashboardLayout.tsx
+    │   │   └── ui/
     │   ├── context/AuthContext.tsx
-    │   ├── lib/api.ts
-    │   └── pages/
-    │       ├── LandingPage.tsx
-    │       ├── LoginPage.tsx
-    │       ├── UserDashboardPage.tsx
-    │       ├── OrganizationDashboardPage.tsx
-    │       └── AdminDashboardPage.tsx
+    │   ├── lib/
+    │   │   ├── api.ts                  # Typed API client
+    │   │   ├── assets.ts
+    │   │   └── format.ts               # Currency, date, and Amazon India search URL helpers
+    │   ├── pages/
+    │   │   ├── LandingPage.tsx
+    │   │   ├── LoginPage.tsx
+    │   │   ├── UserDashboardPage.tsx   # Secret Santa entry + Fulfil a Wish + Org application
+    │   │   ├── OrganizationDashboardPage.tsx # Wish management + delivery confirmation
+    │   │   ├── AdminDashboardPage.tsx
+    │   │   ├── CreateEventPage.tsx
+    │   │   ├── JoinEventPage.tsx
+    │   │   ├── InvitePreviewPage.tsx
+    │   │   └── EventDashboardPage.tsx  # Event host/participant view + private reveal
+    │   ├── App.tsx
+    │   └── main.tsx
     ├── .env.example
-    └── package.json
+    ├── package.json
+    └── tailwind.config.js
 ```
+
+---
+
+## Database Models
+
+| Model | Table | Purpose & Key Relationships |
+| --- | --- | --- |
+| `User` | `users` | Stores `cognito_sub`, `name`, `email`, `role` (`user`, `organization`, `admin`). |
+| `OrganizationApplication` | `organization_applications` | One-to-one with `User` (`user_id` unique); tracks `pending`, `approved`, `rejected`. |
+| `Wishlist` | `wishlists` | Organization wish items with `approximate_price`, `address`, `image_path`, `status` (`available`, `claimed`, `fulfilled`), `claimed_by_user_id`, `expected_delivery_date`, `expected_delivery_time`, `claimed_at`, `fulfilled_at`, `not_received_count`. |
+| `SecretSantaEvent` | `secret_santa_events` | Hosted by `host_user_id` (`users.id`); stores `budget`, `currency`, `exchange_date`, `joining_deadline`, unique `invite_code`, and `status` (`open`, `drawn`, `completed`). |
+| `EventParticipant` | `event_participants` | Unique `(event_id, user_id)` linking users to Secret Santa events. |
+| `ParticipantWishlistItem` | `participant_wishlist_items` | Private wishlist items belonging to an `EventParticipant`. |
+| `PairingRestriction` | `pairing_restrictions` | Unique `(event_id, participant_id, restricted_user_id)` exclusion rules. |
+| `SecretSantaAssignment` | `secret_santa_assignments` | Private 1-to-1 giver/recipient mapping per event with unique giver, unique recipient, and no-self check constraint. |
+
+---
+
+## API Documentation
+
+### Health & Auth
+- `GET /api/health` — Health check (Public)
+- `GET /api/auth/me` — Current user & organization application status (Authenticated)
+- `POST /api/auth/logout` — Clear session cookie (Public)
+- `POST /api/auth/dev-login` — Local dev sign-in (only registered when `ENV=development` and `AUTH_PROVIDER=dev`)
+
+### Organizations & Admin
+- `POST /api/organizations/apply` — Submit organization application (Authenticated)
+- `GET /api/organizations/application-status` — View own application status (Authenticated)
+- `GET /api/admin/applications` — List applications by status (`admin`)
+- `PATCH /api/admin/applications/{application_id}/approve` — Approve organization (`admin`)
+- `PATCH /api/admin/applications/{application_id}/reject` — Reject organization (`admin`)
+
+### Organization Wishlists & Delivery Confirmation
+- `POST /api/organization/wishlists` — Create wish, max 100 per org (`organization`)
+- `GET /api/organization/wishlists` — List own wishes with optional `status` filter (`organization`)
+- `PATCH /api/organization/wishlists/{wish_id}` — Edit unclaimed wish (`organization`)
+- `DELETE /api/organization/wishlists/{wish_id}` — Delete unclaimed wish (`organization`)
+- `POST /api/organization/wishlists/{wish_id}/confirm-received` — Mark claimed wish as `fulfilled` (`organization`)
+- `POST /api/organization/wishlists/{wish_id}/not-received` — Reset claimed wish back to `available` (`organization`)
+
+### Public Wish Fulfilment
+- `GET /api/wishes/available` — List all `available` wishes from approved organizations (Authenticated)
+- `GET /api/wishes/my-claims` — List wishes claimed by current user (Authenticated)
+- `POST /api/wishes/{wish_id}/claim` — Atomically claim an available wish with delivery date/time (`user`)
+
+### Friends Secret Santa
+- `POST /api/events` — Create event and enroll host (Authenticated)
+- `GET /api/events` — List events current user hosts or joined (Authenticated)
+- `GET /api/events/invite/{invite_code}` — Preview event by invite code (Public / Optional auth)
+- `POST /api/events/join` — Join event by invite code (Authenticated)
+- `GET /api/events/{event_id}` — Event details for participants (Member)
+- `GET /api/events/{event_id}/participants` — Participant list (Member)
+- `POST /api/events/{event_id}/leave` — Leave an `open` event if not host (Member)
+- `GET /api/events/{event_id}/wishlist`, `POST`, `PATCH /{item_id}`, `DELETE /{item_id}` — Manage own private wishlist (Member)
+- `GET /api/events/{event_id}/restrictions`, `POST`, `DELETE /{restriction_id}` — Manage own pairing restrictions (Member)
+- `POST /api/events/{event_id}/draw` — Run atomic constraint-aware draw (Host only)
+- `GET /api/events/{event_id}/my-assignment` — View only own assigned recipient and their wishlist (Member)
 
 ---
 
 ## Local Setup
 
+### Prerequisites
+- **Docker** (for PostgreSQL 17) or a local PostgreSQL instance
+- **Python 3.11+**
+- **Node.js 18+** and **npm**
+
 ### 1. Start PostgreSQL
-
-From the project root (`e:\SantaSync`):
-
+From `e:\SantaSync`:
 ```powershell
 docker compose up -d
 ```
 
 ### 2. Configure & Start Backend
-
 ```powershell
 cd backend
 copy .env.example .env
@@ -69,95 +211,112 @@ alembic upgrade head
 python -m app.scripts.seed_admin
 uvicorn app.main:app --reload --port 8000
 ```
-
-The API will be available at `http://localhost:8000` (Swagger docs at `http://localhost:8000/docs` when `ENV=development`).
+*(If you have just pulled model updates, run `alembic revision --autogenerate -m "sync schema"` before `alembic upgrade head`.)*
 
 ### 3. Configure & Start Frontend
-
 In a second terminal:
-
 ```powershell
 cd frontend
 copy .env.example .env
 npm install
 npm run dev
 ```
-
-The frontend will be available at `http://localhost:5173`.
+Open `http://localhost:5173` in your browser (API docs at `http://localhost:8000/docs` in development).
 
 ---
 
-## Environment Configuration
+## Environment Variables
 
 ### Backend (`backend/.env`)
-
-- `ENV`: `development` or `production`
-- `DATABASE_URL`: PostgreSQL SQLAlchemy connection URL
-- `CORS_ORIGINS`: Comma-separated allowed origins (e.g. `http://localhost:5173`)
-- `ADMIN_EMAILS`: Comma-separated emails seeded as admin accounts (default: `admin@santasync.local`)
-- `AUTH_PROVIDER`: `dev` (local mock) or `cognito` (production)
-- `DEV_AUTH_SECRET`: Secret key for signing local dev JWTs
-- `STORAGE_BACKEND`: `local` or `s3`
-- `LOCAL_UPLOAD_DIR`: Local directory for uploaded wishlist item images (default: `uploads`)
-- `MAX_UPLOAD_SIZE_BYTES`: Max image upload size in bytes (default: `5242880` / 5 MB)
+| Variable | Default / Example | Description |
+| --- | --- | --- |
+| `ENV` | `development` | `development` or `production` |
+| `DATABASE_URL` | `postgresql+psycopg2://santasync:santasync_dev_password@localhost:5432/santasync` | PostgreSQL connection URL |
+| `CORS_ORIGINS` | `["http://localhost:5173"]` or comma-separated | Allowed frontend origins |
+| `ADMIN_EMAILS` | `admin@santasync.local` (`.env.example`) / `admin@gmail.com` (`config.py` default) | Seeded admin emails |
+| `AUTH_PROVIDER` | `dev` | `dev` or `cognito` |
+| `DEV_AUTH_SECRET` | `change-this-dev-only-secret-key-at-least-32-chars` | HS256 secret for local dev tokens |
+| `AUTH_COOKIE_NAME` | `santasync_session` | Session cookie name |
+| `AUTH_TOKEN_EXPIRE_MINUTES` | `1440` | Token lifetime in minutes |
+| `COGNITO_REGION` | `""` | AWS Cognito region (prod) |
+| `COGNITO_USER_POOL_ID` | `""` | AWS Cognito user pool ID (prod) |
+| `COGNITO_APP_CLIENT_ID` | `""` | AWS Cognito app client ID (prod) |
+| `STORAGE_BACKEND` | `local` | `local` or `s3` |
+| `LOCAL_UPLOAD_DIR` | `uploads` | Local upload directory |
+| `MAX_UPLOAD_SIZE_BYTES` | `5242880` | Max upload size (5 MB) |
+| `S3_BUCKET_NAME` | `""` | AWS S3 bucket name (prod) |
+| `S3_REGION` | `""` | AWS S3 region (prod) |
 
 ### Frontend (`frontend/.env`)
-
-- `VITE_API_BASE_URL`: Backend URL (default: `http://localhost:8000`)
-- `VITE_AUTH_MODE`: `dev` or `cognito`
-
----
-
-## How Local Authentication Works
-
-- Only one sign-in button (**Continue with Google**) is shown.
-- When `ENV=development` and `AUTH_PROVIDER=dev`, `POST /api/auth/dev-login` is enabled. Clicking **Continue with Google** opens a local development identity selector where you can pick a preset (Normal User or Seeded Admin) or enter any name/email.
-- The backend issues a signed HS256 JWT stored in an `HttpOnly` cookie (`santasync_session`) and derives the user's identity and role exclusively from PostgreSQL on every request.
-- When `ENV=production` or `AUTH_PROVIDER=cognito`, `/api/auth/dev-login` is not registered at all.
+| Variable | Default / Example | Description |
+| --- | --- | --- |
+| `VITE_API_BASE_URL` | `http://localhost:8000` | FastAPI backend base URL |
+| `VITE_AUTH_MODE` | `dev` | `dev` or `cognito` |
 
 ---
 
-## Testing All Three Roles & Workflows
+## Local Authentication & Test Accounts
 
-1. **Normal User**:
-   - Click **Sign in** -> **Continue with Google** -> select **Normal User (Alice)** -> **Simulate Google Sign-In**.
-   - You are redirected to `/dashboard` with the 3 placeholder cards (*Host Secret Santa*, *Join Existing*, *Fulfil a Wish*) and the **Apply as an Organization** section.
-   - Submit an organization application. Confirm the status changes to `pending` and the form is locked against duplicate submissions.
+When `ENV=development` and `AUTH_PROVIDER=dev`, `LoginPage` offers a **Local Development Mode** identity picker with quick presets:
+- **Normal User (Alice)**: `alice@example.com`
+- **Second Normal User (Bob)**: `bob@example.com`
+- **Seeded Admin**: `admin@santasync.local` (ensure this matches `ADMIN_EMAILS` in `backend/.env` when running `python -m app.scripts.seed_admin`)
 
-2. **Admin Approval Flow**:
-   - Sign out, then sign in as **Seeded Admin** (`admin@santasync.local`).
-   - On first login, the backend links the authenticated subject ID (`cognito_sub`) to the seeded admin row.
-   - On `/admin`, review Alice's pending application and click **Approve**.
-
-3. **Approved Organization**:
-   - Sign out and sign back in as **Normal User (Alice)**.
-   - You are automatically redirected to `/organization/dashboard`.
-   - Submit a wishlist with a title, description, delivery address, and optional item image (JPEG/PNG/WEBP).
-   - Refresh the page or restart the servers to verify PostgreSQL & local image persistence.
-
-4. **Rejected Application Flow**:
-   - Sign in as **Second Normal User (Bob)** (`bob@example.com`), submit an organization application.
-   - Sign in as **Seeded Admin**, click **Reject** on Bob's application.
-   - Sign back in as Bob: `/dashboard` displays the `rejected` status, keeps Bob as a normal user, and blocks access to `/organization/dashboard`.
-
-5. **Resetting Local Database**:
-   ```powershell
-   cd backend
-   python -m app.scripts.reset_db
-   ```
-   This truncates all tables and re-seeds the configured admin account(s).
+> **Security Note:** Mock/dev authentication (`POST /api/auth/dev-login`) is strictly for local development and is not registered when `ENV=production` or `AUTH_PROVIDER=cognito`.
 
 ---
 
-## Deploying to AWS (Cognito, RDS, S3)
+## Image Storage
 
-When moving from local development to AWS production:
+- **Implemented (`LocalStorageBackend`)**: Validates MIME type (`image/jpeg`, `image/png`, `image/webp`), enforces `MAX_UPLOAD_SIZE_BYTES`, verifies image integrity via Pillow, generates a UUID filename, guards against path traversal, and serves files from `/uploads/wishlists/...`.
+- **Planned for Production (`S3StorageBackend`)**: The interface and configuration keys (`STORAGE_BACKEND=s3`, `S3_BUCKET_NAME`, `S3_REGION`) are in place; `S3StorageBackend.save_wishlist_image` currently raises `501 Not Implemented` until `boto3` upload logic is added for AWS deployment.
 
-1. **Authentication (`backend/app/services/auth_provider.py`)**:
-   - Set `ENV=production`, `AUTH_PROVIDER=cognito`, `COGNITO_REGION`, `COGNITO_USER_POOL_ID`, and `COGNITO_APP_CLIENT_ID`.
-   - Implement `CognitoAuthProvider.verify_token` using Cognito's JWKS endpoint to verify RS256 JWTs and extract `sub`, `email`, `name`, and `email_verified`.
-   - Set `VITE_AUTH_MODE=cognito` on the frontend and redirect **Continue with Google** to the Cognito Hosted UI using OAuth 2.0 Authorization Code Flow with PKCE.
-2. **Database (Amazon RDS PostgreSQL)**:
-   - Update `DATABASE_URL` to your RDS PostgreSQL endpoint and run `alembic upgrade head` followed by `python -m app.scripts.seed_admin`.
-3. **Storage (`backend/app/services/storage_service.py`)**:
-   - Set `STORAGE_BACKEND=s3`, `S3_BUCKET_NAME`, and `S3_REGION`, and implement `S3StorageBackend.save_wishlist_image` using `boto3` after Pillow validation.
+---
+
+## Testing
+
+Backend tests are located in `backend/tests/`:
+- `backend/tests/test_matching_engine.py` — Tests 3, 4, and 10 participants, multiple restrictions, minimum participant checks, and impossible restriction combinations.
+- `backend/tests/test_wish_fulfilment.py` — Tests wish lifecycle, 100-wish limit, ownership authorization, concurrent/duplicate claim prevention (`409 Conflict`), not-received reset, and receipt confirmation.
+
+Run the backend test suite (with PostgreSQL running and migrations applied):
+```powershell
+cd backend
+.\.venv\Scripts\Activate.ps1
+pip install pytest
+pytest -v
+```
+
+Run the frontend production type-check & build:
+```powershell
+cd frontend
+npm run build
+```
+
+---
+
+## Deployment & Production Readiness
+
+SantaSync is designed for AWS deployment with the following target architecture:
+- **Frontend**: AWS Amplify (`VITE_AUTH_MODE=cognito`, `VITE_API_BASE_URL` pointing to API Gateway/Lambda) — *ready to build with Vite; not yet deployed*.
+- **Authentication**: Amazon Cognito Hosted UI (Google OAuth 2.0 PKCE) — *interface defined in `CognitoAuthProvider`; JWKS verification and frontend PKCE redirect remain to be wired for production*.
+- **Backend**: FastAPI on AWS Lambda (e.g., via Mangum) — *local FastAPI app complete; Lambda adapter/deployment config pending*.
+- **Database**: Amazon RDS PostgreSQL — *SQLAlchemy models and Alembic migrations ready*.
+- **Image Storage**: Amazon S3 — *`S3StorageBackend` placeholder ready for `boto3` implementation*.
+
+---
+
+## Known Limitations & Future Work
+
+- **AWS Production Integrations**: `CognitoAuthProvider.verify_token` and `S3StorageBackend.save_wishlist_image` are placeholders awaiting AWS Cognito and S3 deployment configuration.
+- **Secret Santa Lifecycle Extras**: Transitioning events from `drawn` to `completed` and late-dropout rematching are not implemented in this version.
+- **Notifications**: Email/push notifications for event invites, draws, and wish claims are not implemented.
+
+---
+
+## Troubleshooting
+
+- **Admin login returns normal user role**: Ensure the email in `backend/.env` (`ADMIN_EMAILS`) matches the email you sign in with, then run `python -m app.scripts.seed_admin`.
+- **Alembic migration errors**: Make sure Docker PostgreSQL is running (`docker compose up -d`) and `DATABASE_URL` in `backend/.env` is reachable.
+- **CORS / Cookie issues**: Verify `CORS_ORIGINS` in `backend/.env` includes `http://localhost:5173` and `VITE_API_BASE_URL` in `frontend/.env` matches `http://localhost:8000` (avoid mixing `127.0.0.1` and `localhost`).
+- **Image upload fails**: Confirm the file is JPEG, PNG, or WEBP and under 5 MB.

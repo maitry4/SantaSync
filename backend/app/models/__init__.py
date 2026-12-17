@@ -8,7 +8,7 @@ from app.models.secret_santa import (
     SecretSantaEvent,
 )
 from app.models.user import User, UserRole
-from app.models.wishlist import Wishlist
+from app.models.wishlist import WishStatus, Wishlist
 
 __all__ = [
     "User",
@@ -16,6 +16,7 @@ __all__ = [
     "OrganizationApplication",
     "ApplicationStatus",
     "Wishlist",
+    "WishStatus",
     "SecretSantaEvent",
     "EventStatus",
     "EventParticipant",

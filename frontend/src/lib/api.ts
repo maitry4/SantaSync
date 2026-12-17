@@ -34,15 +34,54 @@ export interface AdminApplication {
   applicant_email: string
 }
 
+export type WishStatus = 'available' | 'claimed' | 'fulfilled'
+
 export interface Wishlist {
   id: string
   organization_user_id: string
   title: string
-  description: string
+  description: string | null
+  approximate_price: number | string
   address: string
   image_path: string | null
+  status: WishStatus
+  claimed_by_user_id: string | null
+  claimed_by_name: string | null
+  claimed_by_email: string | null
+  expected_delivery_date: string | null
+  expected_delivery_time: string | null
+  claimed_at: string | null
+  fulfilled_at: string | null
+  not_received_count: number
   created_at: string
   updated_at: string
+}
+
+export interface PublicWish {
+  id: string
+  organization_name: string
+  title: string
+  description: string | null
+  approximate_price: number | string
+  address: string
+  image_path: string | null
+  status: WishStatus
+  created_at: string
+}
+
+export interface UserClaimedWish {
+  id: string
+  organization_name: string
+  title: string
+  description: string | null
+  approximate_price: number | string
+  address: string
+  image_path: string | null
+  status: WishStatus
+  expected_delivery_date: string | null
+  expected_delivery_time: string | null
+  claimed_at: string | null
+  fulfilled_at: string | null
 }
 
 export type EventStatus = 'open' | 'drawn' | 'completed'
@@ -212,12 +251,49 @@ export const api = {
       method: 'PATCH',
     }),
 
-  getOrganizationWishlists: () => request<Wishlist[]>('/api/organization/wishlists'),
+  getOrganizationWishlists: (status?: WishStatus) => {
+    const query = status ? `?status=${encodeURIComponent(status)}` : ''
+    return request<Wishlist[]>(`/api/organization/wishlists${query}`)
+  },
 
   submitWishlist: (formData: FormData) =>
     request<Wishlist>('/api/organization/wishlists', {
       method: 'POST',
       body: formData,
+    }),
+
+  updateOrganizationWish: (wishId: string, formData: FormData) =>
+    request<Wishlist>(`/api/organization/wishlists/${wishId}`, {
+      method: 'PATCH',
+      body: formData,
+    }),
+
+  deleteOrganizationWish: (wishId: string) =>
+    request<void>(`/api/organization/wishlists/${wishId}`, {
+      method: 'DELETE',
+    }),
+
+  confirmWishReceived: (wishId: string) =>
+    request<Wishlist>(`/api/organization/wishlists/${wishId}/confirm-received`, {
+      method: 'POST',
+    }),
+
+  markWishNotReceived: (wishId: string) =>
+    request<Wishlist>(`/api/organization/wishlists/${wishId}/not-received`, {
+      method: 'POST',
+    }),
+
+  getAvailableWishes: () => request<PublicWish[]>('/api/wishes/available'),
+
+  getMyClaimedWishes: () => request<UserClaimedWish[]>('/api/wishes/my-claims'),
+
+  claimWish: (
+    wishId: string,
+    payload: { expected_delivery_date: string; expected_delivery_time: string },
+  ) =>
+    request<UserClaimedWish>(`/api/wishes/${wishId}/claim`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 
   createEvent: (payload: {

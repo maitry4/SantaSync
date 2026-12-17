@@ -1,13 +1,24 @@
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from decimal import Decimal
+import uuid
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_role
 from app.core.config import Settings, get_settings
 from app.db.session import get_db
 from app.models.user import User, UserRole
+from app.models.wishlist import WishStatus
 from app.schemas.wishlist import WishlistOut
 from app.services.storage_service import get_storage_backend
-from app.services.wishlist_service import create_wishlist, list_organization_wishlists
+from app.services.wishlist_service import (
+    confirm_wish_received,
+    create_wishlist,
+    delete_organization_wish,
+    list_organization_wishlists,
+    mark_wish_not_received,
+    update_organization_wish,
+)
 
 router = APIRouter(prefix="/organization", tags=["organization"])
 
@@ -15,17 +26,18 @@ router = APIRouter(prefix="/organization", tags=["organization"])
 @router.post("/wishlists", response_model=WishlistOut, status_code=status.HTTP_201_CREATED)
 async def submit_wishlist(
     title: str = Form(..., min_length=2, max_length=255),
-    description: str = Form(..., min_length=5, max_length=2000),
+    description: str | None = Form(default=None, max_length=2000),
+    approximate_price: Decimal = Form(..., gt=0),
     address: str = Form(..., min_length=5, max_length=500),
     image: UploadFile | None = File(default=None),
     organization_user: User = Depends(require_role(UserRole.ORGANIZATION)),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> WishlistOut:
-    if not title.strip() or not description.strip() or not address.strip():
+    if not title.strip() or not address.strip():
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Title, description, and address cannot be blank.",
+            detail="Item name and delivery address cannot be blank.",
         )
 
     image_path: str | None = None
@@ -33,20 +45,83 @@ async def submit_wishlist(
         storage = get_storage_backend(settings)
         image_path = await storage.save_wishlist_image(image)
 
-    wishlist = create_wishlist(
+    return create_wishlist(
         db=db,
         organization_user_id=organization_user.id,
         title=title,
         description=description,
+        approximate_price=approximate_price,
         address=address,
         image_path=image_path,
     )
-    return wishlist
 
 
 @router.get("/wishlists", response_model=list[WishlistOut])
 def get_organization_wishlists(
+    wish_status: WishStatus | None = Query(default=None, alias="status"),
     organization_user: User = Depends(require_role(UserRole.ORGANIZATION)),
     db: Session = Depends(get_db),
 ) -> list[WishlistOut]:
-    return list_organization_wishlists(db=db, organization_user_id=organization_user.id)
+    return list_organization_wishlists(
+        db=db,
+        organization_user_id=organization_user.id,
+        status_filter=wish_status,
+    )
+
+
+@router.patch("/wishlists/{wish_id}", response_model=WishlistOut)
+async def edit_organization_wish(
+    wish_id: uuid.UUID,
+    title: str | None = Form(default=None, min_length=2, max_length=255),
+    description: str | None = Form(default=None, max_length=2000),
+    approximate_price: Decimal | None = Form(default=None, gt=0),
+    address: str | None = Form(default=None, min_length=5, max_length=500),
+    image: UploadFile | None = File(default=None),
+    organization_user: User = Depends(require_role(UserRole.ORGANIZATION)),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> WishlistOut:
+    image_path: str | None = None
+    if image is not None and image.filename:
+        storage = get_storage_backend(settings)
+        image_path = await storage.save_wishlist_image(image)
+
+    return update_organization_wish(
+        db=db,
+        wish_id=wish_id,
+        organization_user_id=organization_user.id,
+        title=title,
+        description=description,
+        description_provided=description is not None,
+        approximate_price=approximate_price,
+        address=address,
+        image_path=image_path,
+    )
+
+
+@router.delete("/wishlists/{wish_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_organization_wish(
+    wish_id: uuid.UUID,
+    organization_user: User = Depends(require_role(UserRole.ORGANIZATION)),
+    db: Session = Depends(get_db),
+) -> Response:
+    delete_organization_wish(db=db, wish_id=wish_id, organization_user_id=organization_user.id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/wishlists/{wish_id}/confirm-received", response_model=WishlistOut)
+def confirm_received(
+    wish_id: uuid.UUID,
+    organization_user: User = Depends(require_role(UserRole.ORGANIZATION)),
+    db: Session = Depends(get_db),
+) -> WishlistOut:
+    return confirm_wish_received(db=db, wish_id=wish_id, organization_user_id=organization_user.id)
+
+
+@router.post("/wishlists/{wish_id}/not-received", response_model=WishlistOut)
+def mark_not_received(
+    wish_id: uuid.UUID,
+    organization_user: User = Depends(require_role(UserRole.ORGANIZATION)),
+    db: Session = Depends(get_db),
+) -> WishlistOut:
+    return mark_wish_not_received(db=db, wish_id=wish_id, organization_user_id=organization_user.id)

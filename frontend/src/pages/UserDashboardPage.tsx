@@ -1,10 +1,17 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import DashboardLayout from '../components/layout/DashboardLayout'
 import { useAuth } from '../context/AuthContext'
-import { api, ApiError, type SecretSantaEvent } from '../lib/api'
+import {
+  API_BASE_URL,
+  api,
+  ApiError,
+  type PublicWish,
+  type SecretSantaEvent,
+  type UserClaimedWish,
+} from '../lib/api'
 import { img } from '../lib/assets'
-import { formatCurrency, formatDate } from '../lib/format'
+import { formatCurrency, formatDate, openAmazonGiftSearch } from '../lib/format'
 
 const PRIMARY_OPTIONS = [
   {
@@ -34,9 +41,20 @@ export default function UserDashboardPage() {
   const { user, application, refreshMe } = useAuth()
   const navigate = useNavigate()
 
-  const [selectedPlaceholder, setSelectedPlaceholder] = useState<string | null>(null)
   const [events, setEvents] = useState<SecretSantaEvent[]>([])
   const [eventsLoading, setEventsLoading] = useState(true)
+
+  // Fulfil a Wish state
+  const [availableWishes, setAvailableWishes] = useState<PublicWish[]>([])
+  const [myClaimedWishes, setMyClaimedWishes] = useState<UserClaimedWish[]>([])
+  const [wishesLoading, setWishesLoading] = useState(true)
+  const [wishesError, setWishesError] = useState<string | null>(null)
+  const [wishSuccessMsg, setWishSuccessMsg] = useState<string | null>(null)
+  const [claimingWish, setClaimingWish] = useState<PublicWish | null>(null)
+  const [deliveryDate, setDeliveryDate] = useState('')
+  const [deliveryTime, setDeliveryTime] = useState('')
+  const [claimSubmitting, setClaimSubmitting] = useState(false)
+
   const [orgName, setOrgName] = useState('')
   const [orgDescription, setOrgDescription] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -48,6 +66,23 @@ export default function UserDashboardPage() {
       navigate('/organization/dashboard', { replace: true })
     }
   }, [user, application, navigate])
+
+  const loadWishes = useCallback(async () => {
+    setWishesLoading(true)
+    setWishesError(null)
+    try {
+      const [avail, claims] = await Promise.all([
+        api.getAvailableWishes(),
+        api.getMyClaimedWishes(),
+      ])
+      setAvailableWishes(avail)
+      setMyClaimedWishes(claims)
+    } catch (err) {
+      setWishesError(err instanceof ApiError ? err.message : 'Unable to load available wishes.')
+    } finally {
+      setWishesLoading(false)
+    }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -63,12 +98,13 @@ export default function UserDashboardPage() {
       }
     }
     void loadEvents()
+    void loadWishes()
     return () => {
       active = false
     }
-  }, [])
+  }, [loadWishes])
 
-  const handleOptionClick = (id: 'host' | 'join' | 'fulfil', title: string) => {
+  const handleOptionClick = (id: 'host' | 'join' | 'fulfil') => {
     if (id === 'host') {
       navigate('/events/new')
       return
@@ -77,7 +113,40 @@ export default function UserDashboardPage() {
       navigate('/events/join')
       return
     }
-    setSelectedPlaceholder(title)
+    document.getElementById('fulfil-wish-section')?.scrollIntoView({ behavior: 'smooth' })
+  }
+
+  const handleOpenClaimForm = (wish: PublicWish) => {
+    setClaimingWish(wish)
+    setDeliveryDate('')
+    setDeliveryTime('')
+    setWishesError(null)
+    setWishSuccessMsg(null)
+  }
+
+  const handleConfirmClaim = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!claimingWish) return
+    setClaimSubmitting(true)
+    setWishesError(null)
+    setWishSuccessMsg(null)
+    try {
+      await api.claimWish(claimingWish.id, {
+        expected_delivery_date: deliveryDate,
+        expected_delivery_time: deliveryTime.trim(),
+      })
+      setWishSuccessMsg(
+        `Thank you! You have committed to fulfilling "${claimingWish.title}" for ${claimingWish.organization_name}.`,
+      )
+      setClaimingWish(null)
+      await loadWishes()
+    } catch (err) {
+      setWishesError(err instanceof ApiError ? err.message : 'Unable to claim this wish.')
+      setClaimingWish(null)
+      await loadWishes()
+    } finally {
+      setClaimSubmitting(false)
+    }
   }
 
   const handleApply = async (e: FormEvent) => {
@@ -114,7 +183,7 @@ export default function UserDashboardPage() {
             <button
               key={option.id}
               type="button"
-              onClick={() => handleOptionClick(option.id, option.title)}
+              onClick={() => handleOptionClick(option.id)}
               className="group flex flex-col items-center rounded-3xl bg-cream p-6 text-center shadow-md transition-transform hover:-translate-y-1 focus-visible:outline-xmasred"
               style={{ boxShadow: '0 8px 18px rgba(90, 50, 30, 0.14)' }}
             >
@@ -133,22 +202,6 @@ export default function UserDashboardPage() {
             </button>
           ))}
         </div>
-
-        {selectedPlaceholder && (
-          <div className="mt-6 flex items-center justify-between gap-4 rounded-2xl border border-gold bg-cream px-5 py-4 shadow-sm">
-            <p className="text-base text-cocoa">
-              <strong className="font-display text-xmasred">{selectedPlaceholder}</strong> is coming soon!
-              This workflow will be enabled in the next milestone.
-            </p>
-            <button
-              type="button"
-              onClick={() => setSelectedPlaceholder(null)}
-              className="shrink-0 rounded-full border border-cocoa/20 px-3 py-1 font-display text-xs font-bold text-cocoa hover:border-xmasred hover:text-xmasred"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
       </section>
 
       {/* My Secret Santa Events */}
@@ -218,6 +271,211 @@ export default function UserDashboardPage() {
                 </div>
               </Link>
             ))}
+          </div>
+        )}
+      </section>
+
+      {/* Fulfil a Wish Section */}
+      <section
+        id="fulfil-wish-section"
+        aria-labelledby="fulfil-wish-heading"
+        className="mt-10 rounded-3xl bg-cream p-6 shadow-md md:p-8"
+        style={{ boxShadow: '0 8px 18px rgba(90, 50, 30, 0.14)' }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 id="fulfil-wish-heading" className="font-display text-2xl font-bold text-cocoa">
+              Fulfil a Wish
+            </h2>
+            <p className="mt-1 text-base text-cocoa/80">
+              Browse wishes from approved organizations, find gifts within budget, and arrange delivery directly.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadWishes()}
+            className="rounded-full border border-cocoa/20 bg-white px-4 py-1.5 font-display text-xs font-bold text-cocoa hover:border-xmasred hover:text-xmasred"
+          >
+            Refresh Wishes
+          </button>
+        </div>
+
+        {wishSuccessMsg && (
+          <div className="mt-4 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-900">
+            {wishSuccessMsg}
+          </div>
+        )}
+
+        {wishesError && (
+          <div className="mt-4 rounded-2xl border border-xmasred/40 bg-xmasred/10 px-4 py-3 text-sm font-bold text-xmasdeep">
+            {wishesError}
+          </div>
+        )}
+
+        {/* Claim Confirmation & Delivery Details Form */}
+        {claimingWish && (
+          <form
+            onSubmit={handleConfirmClaim}
+            className="mt-5 rounded-2xl border-2 border-xmasred bg-white p-5 shadow-sm"
+          >
+            <h3 className="font-display text-lg font-bold text-xmasred">
+              Confirm Wish Fulfilment: {claimingWish.title}
+            </h3>
+            <p className="mt-1 text-sm text-cocoa/85">
+              Organization: <strong>{claimingWish.organization_name}</strong> · Approximate Price:{' '}
+              <strong>{formatCurrency(claimingWish.approximate_price, 'INR')}</strong>
+            </p>
+            <p className="mt-2 rounded-xl bg-parchment/60 p-3 text-xs text-cocoa">
+              <strong>Delivery Address:</strong> {claimingWish.address}
+            </p>
+
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="claim-date" className="block font-display text-xs font-bold text-cocoa">
+                  Expected Delivery Date <span className="text-xmasred">*</span>
+                </label>
+                <input
+                  id="claim-date"
+                  type="date"
+                  required
+                  value={deliveryDate}
+                  onChange={(e) => setDeliveryDate(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-cocoa/20 bg-white px-3 py-2 text-sm text-cocoa focus:border-xmasred focus:outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="claim-time" className="block font-display text-xs font-bold text-cocoa">
+                  Expected Delivery Time / Window <span className="text-xmasred">*</span>
+                </label>
+                <input
+                  id="claim-time"
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={120}
+                  value={deliveryTime}
+                  onChange={(e) => setDeliveryTime(e.target.value)}
+                  placeholder="e.g. 2:00 PM - 5:00 PM"
+                  className="mt-1 w-full rounded-xl border border-cocoa/20 bg-white px-3 py-2 text-sm text-cocoa focus:border-xmasred focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="mt-4 flex flex-wrap gap-3">
+              <button type="submit" disabled={claimSubmitting} className="pill-btn text-sm disabled:opacity-60">
+                {claimSubmitting ? 'Confirming...' : 'Confirm Commitment'}
+              </button>
+              <button
+                type="button"
+                disabled={claimSubmitting}
+                onClick={() => setClaimingWish(null)}
+                className="rounded-full border border-cocoa/20 px-4 py-2 font-display text-xs font-bold text-cocoa hover:border-xmasred"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Available Wishes Grid */}
+        {wishesLoading ? (
+          <p className="mt-5 text-sm text-cocoa/75">Loading available wishes...</p>
+        ) : availableWishes.length === 0 ? (
+          <div className="mt-5 rounded-2xl border border-cocoa/10 bg-parchment/60 p-5 text-center">
+            <p className="text-base text-cocoa/80">
+              No available wishes at the moment. Check back soon!
+            </p>
+          </div>
+        ) : (
+          <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
+            {availableWishes.map((wish) => (
+              <article
+                key={wish.id}
+                className="flex flex-col justify-between rounded-2xl border border-cocoa/10 bg-white/85 p-5 shadow-sm"
+              >
+                <div className="flex flex-col gap-4 sm:flex-row">
+                  {wish.image_path && (
+                    <img
+                      src={`${API_BASE_URL}${wish.image_path}`}
+                      alt={wish.title}
+                      className="h-24 w-24 shrink-0 rounded-2xl object-cover"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-display text-xs font-bold uppercase tracking-wide text-xmasred">
+                        {wish.organization_name}
+                      </span>
+                      <span className="rounded-full bg-gold/25 px-2.5 py-0.5 font-display text-xs font-bold text-cocoa">
+                        {formatCurrency(wish.approximate_price, 'INR')}
+                      </span>
+                    </div>
+                    <h3 className="mt-1 font-display text-lg font-bold text-cocoa">{wish.title}</h3>
+                    {wish.description && <p className="mt-1 text-sm text-cocoa/80">{wish.description}</p>}
+                    <p className="mt-2 text-xs text-cocoa/75">
+                      <strong>Delivery Location:</strong> {wish.address}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-cocoa/10 pt-3">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenClaimForm(wish)}
+                    className="rounded-full bg-xmasred px-4 py-1.5 font-display text-xs font-bold text-cream hover:bg-xmasdeep"
+                  >
+                    Fulfil This Wish
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openAmazonGiftSearch(wish.title, wish.approximate_price, 'INR')}
+                    className="rounded-full border border-cocoa/20 bg-cream px-4 py-1.5 font-display text-xs font-bold text-cocoa hover:border-xmasred hover:text-xmasred"
+                  >
+                    Find something on Amazon ↗
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+
+        {/* My Claimed Wishes */}
+        {myClaimedWishes.length > 0 && (
+          <div className="mt-8 border-t border-cocoa/10 pt-6">
+            <h3 className="font-display text-xl font-bold text-cocoa">My Claimed Wishes</h3>
+            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+              {myClaimedWishes.map((claim) => (
+                <div
+                  key={claim.id}
+                  className="rounded-2xl border border-cocoa/15 bg-parchment/60 p-4"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display text-xs font-bold uppercase text-xmasred">
+                      {claim.organization_name}
+                    </span>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 font-display text-xs font-bold uppercase ${
+                        claim.status === 'fulfilled'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-gold/30 text-cocoa'
+                      }`}
+                    >
+                      {claim.status}
+                    </span>
+                  </div>
+                  <p className="mt-1 font-display text-base font-bold text-cocoa">{claim.title}</p>
+                  <p className="mt-1 text-xs text-cocoa/80">
+                    <strong>Delivery Address:</strong> {claim.address}
+                  </p>
+                  {claim.expected_delivery_date && (
+                    <p className="mt-1 text-xs text-cocoa/80">
+                      <strong>Expected Delivery:</strong> {formatDate(claim.expected_delivery_date)}
+                      {claim.expected_delivery_time ? ` · ${claim.expected_delivery_time}` : ''}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </section>

@@ -39,6 +39,7 @@ class User(Base):
     )
     wishlists: Mapped[list["Wishlist"]] = relationship(
         "Wishlist",
+        foreign_keys="[Wishlist.organization_user_id]",
         back_populates="organization_user",
         cascade="all, delete-orphan",
     )

@@ -77,7 +77,6 @@ def list_applications(
 def approve_application(db: Session, application_id: uuid.UUID) -> OrganizationApplication:
     application = db.scalar(
         select(OrganizationApplication)
-        .options(joinedload(OrganizationApplication.user))
         .where(OrganizationApplication.id == application_id)
         .with_for_update()
     )
@@ -86,15 +85,16 @@ def approve_application(db: Session, application_id: uuid.UUID) -> OrganizationA
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Organization application not found.",
         )
-    if application.status != ApplicationStatus.PENDING.value:
+    if application.status == ApplicationStatus.APPROVED.value:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Application has already been {application.status}.",
+            detail="Application is already approved.",
         )
 
     application.status = ApplicationStatus.APPROVED.value
     application.reviewed_at = datetime.now(timezone.utc)
-    application.user.role = UserRole.ORGANIZATION.value
+    if application.user.role != UserRole.ADMIN.value:
+        application.user.role = UserRole.ORGANIZATION.value
 
     db.commit()
     db.refresh(application)
@@ -104,7 +104,6 @@ def approve_application(db: Session, application_id: uuid.UUID) -> OrganizationA
 def reject_application(db: Session, application_id: uuid.UUID) -> OrganizationApplication:
     application = db.scalar(
         select(OrganizationApplication)
-        .options(joinedload(OrganizationApplication.user))
         .where(OrganizationApplication.id == application_id)
         .with_for_update()
     )
@@ -113,10 +112,10 @@ def reject_application(db: Session, application_id: uuid.UUID) -> OrganizationAp
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Organization application not found.",
         )
-    if application.status != ApplicationStatus.PENDING.value:
+    if application.status == ApplicationStatus.REJECTED.value:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Application has already been {application.status}.",
+            detail="Application is already rejected.",
         )
 
     application.status = ApplicationStatus.REJECTED.value
