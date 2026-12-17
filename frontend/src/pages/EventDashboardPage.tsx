@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import DashboardLayout from '../components/layout/DashboardLayout'
+import SantaSyncMemoriesSection from '../components/memories/SantaSyncMemoriesSection'
 import { useAuth } from '../context/AuthContext'
 import {
   api,
@@ -42,6 +43,7 @@ export default function EventDashboardPage() {
   // Draw confirmation state
   const [confirmDrawOpen, setConfirmDrawOpen] = useState(false)
   const [drawing, setDrawing] = useState(false)
+  const [completingEvent, setCompletingEvent] = useState(false)
 
   // Remove participant confirmation state
   const [confirmRemoveTarget, setConfirmRemoveTarget] = useState<EventParticipant | null>(null)
@@ -223,6 +225,24 @@ export default function EventDashboardPage() {
     }
   }
 
+  const handleCompleteEvent = async () => {
+    if (!eventId) return
+    setCompletingEvent(true)
+    setActionError(null)
+    setActionMsg(null)
+    try {
+      const updated = await api.completeEvent(eventId)
+      setEvent(updated)
+      setActionMsg(
+        'Gift exchange marked as completed! SantaSync Memories is now open for participants to upload their photos.',
+      )
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Unable to complete event.')
+    } finally {
+      setCompletingEvent(false)
+    }
+  }
+
   const handleLeaveEvent = async () => {
     if (!eventId) return
     setActionError(null)
@@ -357,6 +377,22 @@ export default function EventDashboardPage() {
                 </div>
                 {event.description && <p className="mt-3 max-w-2xl text-base text-cocoa/85">{event.description}</p>}
               </div>
+
+              {event.is_host && event.status === 'drawn' && (
+                <div className="flex flex-col items-end gap-1.5">
+                  <button
+                    type="button"
+                    disabled={completingEvent}
+                    onClick={() => void handleCompleteEvent()}
+                    className="pill-btn text-sm disabled:opacity-60"
+                  >
+                    {completingEvent ? 'Completing...' : 'Mark Exchange Completed'}
+                  </button>
+                  <p className="text-xs text-cocoa/75">
+                    Unlock SantaSync Memories after gifts are exchanged.
+                  </p>
+                </div>
+              )}
 
               {event.is_host && isOpen && (
                 <div className="flex flex-col items-end gap-2">
@@ -610,6 +646,14 @@ export default function EventDashboardPage() {
                 )}
               </div>
             </section>
+          )}
+
+          {/* SantaSync Memories (after exchange is completed) */}
+          {event.status === 'completed' && (
+            <SantaSyncMemoriesSection
+              event={event}
+              onMemoryGenerated={() => void loadAll()}
+            />
           )}
 
           {/* Participants, Wishlist Editor, and Pairing Restrictions */}

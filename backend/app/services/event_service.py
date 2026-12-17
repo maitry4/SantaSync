@@ -121,6 +121,8 @@ def _to_event_summary(db: Session, event: SecretSantaEvent, current_user_id: uui
         invite_code=event.invite_code,
         late_joining_enabled=event.late_joining_enabled,
         status=event.status,
+        memory_generated=event.memory_generated,
+        memory_generated_at=event.memory_generated_at,
         participant_count=participant_count,
         is_host=event.host_user_id == current_user_id,
         created_at=event.created_at,
@@ -829,6 +831,34 @@ def run_event_draw(db: Session, event_id: uuid.UUID, host_user: User) -> DrawRes
         participant_count=len(participants),
         message="Secret Santa assignments have been generated! Each participant can now view their private match.",
     )
+
+
+def complete_event(db: Session, event_id: uuid.UUID, host_user: User) -> EventSummaryOut:
+    event = db.scalar(
+        select(SecretSantaEvent)
+        .options(joinedload(SecretSantaEvent.host_user))
+        .where(SecretSantaEvent.id == event_id)
+        .with_for_update()
+    )
+    if event is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Secret Santa event not found.")
+    if event.host_user_id != host_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the event organizer can mark the exchange as completed.",
+        )
+    if event.status == EventStatus.COMPLETED.value:
+        return _to_event_summary(db, event, host_user.id)
+    if event.status != EventStatus.DRAWN.value:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The Secret Santa draw must be completed before marking the exchange as completed.",
+        )
+
+    event.status = EventStatus.COMPLETED.value
+    db.commit()
+    db.refresh(event)
+    return _to_event_summary(db, event, host_user.id)
 
 
 def get_my_assignment(db: Session, event_id: uuid.UUID, user_id: uuid.UUID) -> MyAssignmentOut:

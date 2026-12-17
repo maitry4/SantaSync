@@ -243,6 +243,15 @@ def start_draw(
     return event_service.run_event_draw(db=db, event_id=event_id, host_user=current_user)
 
 
+@router.post("/{event_id}/complete", response_model=EventSummaryOut)
+def complete_event(
+    event_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> EventSummaryOut:
+    return event_service.complete_event(db=db, event_id=event_id, host_user=current_user)
+
+
 @router.get("/{event_id}/my-assignment", response_model=MyAssignmentOut)
 def get_my_assignment(
     event_id: uuid.UUID,

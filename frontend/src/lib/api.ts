@@ -134,6 +134,8 @@ export interface SecretSantaEvent {
   invite_code: string
   late_joining_enabled: boolean
   status: EventStatus
+  memory_generated?: boolean
+  memory_generated_at?: string | null
   participant_count: number
   is_host: boolean
   created_at: string
@@ -212,6 +214,59 @@ export interface RemoveParticipantResponse {
   participant_name: string
   remaining_participant_count: number
   message: string
+}
+
+export type MemoryPhotoType = 'self' | 'gift'
+
+export interface MyMemoryUploadStatus {
+  event_id: string
+  event_status: EventStatus
+  memory_generated: boolean
+  memory_generated_at: string | null
+  has_self_photo: boolean
+  has_gift_photo: boolean
+  self_photo_url: string | null
+  gift_photo_url: string | null
+  uploads_complete: boolean
+}
+
+export interface ParticipantMemoryProgress {
+  participant_id: string
+  name: string
+  has_self_photo: boolean
+  has_gift_photo: boolean
+  uploads_complete: boolean
+}
+
+export interface OrganizerMemoryReadiness {
+  event_id: string
+  event_status: EventStatus
+  total_active_participants: number
+  completed_uploads_count: number
+  pending_uploads_count: number
+  ready_to_generate: boolean
+  memory_generated: boolean
+  memory_generated_at: string | null
+  participants: ParticipantMemoryProgress[]
+}
+
+export interface MemoryCard {
+  assignment_id: string
+  recipient_participant_id: string
+  recipient_name: string
+  santa_participant_id: string
+  santa_name: string
+  recipient_photo_url: string
+  santa_photo_url: string
+  gift_photo_url: string
+}
+
+export interface EventMemory {
+  event_id: string
+  event_name: string
+  generated_at: string | null
+  is_preview: boolean
+  cards: MemoryCard[]
 }
 
 export const API_BASE_URL =
@@ -448,6 +503,37 @@ export const api = {
     request<DrawResponse>(`/api/events/${eventId}/draw`, {
       method: 'POST',
     }),
+
+  completeEvent: (eventId: string) =>
+    request<SecretSantaEvent>(`/api/events/${eventId}/complete`, {
+      method: 'POST',
+    }),
+
+  getMyMemoryStatus: (eventId: string) =>
+    request<MyMemoryUploadStatus>(`/api/events/${eventId}/memories/my-status`),
+
+  uploadMemoryPhoto: (eventId: string, photoType: MemoryPhotoType, file: File) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return request<MyMemoryUploadStatus>(`/api/events/${eventId}/memories/upload/${photoType}`, {
+      method: 'POST',
+      body: formData,
+    })
+  },
+
+  getMemoryReadiness: (eventId: string) =>
+    request<OrganizerMemoryReadiness>(`/api/events/${eventId}/memories/readiness`),
+
+  previewEventMemory: (eventId: string) =>
+    request<EventMemory>(`/api/events/${eventId}/memories/preview`),
+
+  generateEventMemory: (eventId: string) =>
+    request<EventMemory>(`/api/events/${eventId}/memories/generate`, {
+      method: 'POST',
+    }),
+
+  getEventMemory: (eventId: string) =>
+    request<EventMemory>(`/api/events/${eventId}/memories`),
 
   getMyAssignment: (eventId: string) =>
     request<MyAssignment>(`/api/events/${eventId}/my-assignment`),

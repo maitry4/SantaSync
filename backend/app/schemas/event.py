@@ -77,6 +77,8 @@ class EventSummaryOut(BaseModel):
     invite_code: str
     late_joining_enabled: bool = False
     status: str
+    memory_generated: bool = False
+    memory_generated_at: datetime | None = None
     participant_count: int
     is_host: bool
     created_at: datetime

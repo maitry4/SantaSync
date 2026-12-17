@@ -190,7 +190,17 @@ SantaSync/
 - `GET /api/events/{event_id}/wishlist`, `POST`, `PATCH /{item_id}`, `DELETE /{item_id}` — Manage own private wishlist (Member)
 - `GET /api/events/{event_id}/restrictions`, `POST`, `DELETE /{restriction_id}` — Manage own pairing restrictions (Member)
 - `POST /api/events/{event_id}/draw` — Run atomic constraint-aware draw (Host only)
+- `POST /api/events/{event_id}/complete` — Mark a `drawn` event as `completed` to unlock SantaSync Memories (Host only)
 - `GET /api/events/{event_id}/my-assignment` — View only own assigned recipient and their wishlist (Member)
+
+### SantaSync Memories (Private Event Keepsake)
+- `GET /api/events/{event_id}/memories/my-status` — View own upload status (Member)
+- `POST /api/events/{event_id}/memories/upload/{photo_type}` — Upload/replace own `self` or `gift` photo (Member, `completed` event before generation)
+- `GET /api/events/{event_id}/memories/readiness` — View active participant upload progress & readiness (Host only)
+- `GET /api/events/{event_id}/memories/preview` — Preview assembled reveal cards before generation (Host only, when ready)
+- `POST /api/events/{event_id}/memories/generate` — Generate event memory once (Host only, when all active participants uploaded both photos)
+- `GET /api/events/{event_id}/memories` — View generated event memory cards (Active event member, after generation)
+- `GET /api/events/{event_id}/memories/photos/{participant_id}/{photo_type}` — Fetch private memory photo bytes (Authenticated active event member)
 
 ---
 
@@ -309,10 +319,12 @@ Backend tests are located in `backend/tests/`:
 - `backend/tests/test_late_dropout.py` — Tests pre-draw participant removal, organizer/self-removal/post-draw authorization, restriction cleanup, matching exclusion, `< 3` participant draw guard, and concurrent removal vs draw locking.
 - `backend/tests/test_late_arrival.py` — Tests late-joining toggle authorization, preserving original deadline, post-deadline join rules, `joined_late` tracking, post-draw blocks, matching inclusion with restrictions, and concurrent join vs draw locking.
 - `backend/tests/test_location_features.py` — Tests structured location validation, optional event location, participant city privacy controls, organization registration location, charitable delivery address preservation, and private delivery address authorization.
+- `backend/tests/test_memories.py` — Tests participant photo uploads, file validation, organizer readiness/generation guards, removed participant exclusion, assignment-to-card mapping, private photo authorization, and assignment preservation.
 
 Frontend tests are located in `frontend/src/`:
 - `frontend/src/lib/__tests__/location.test.ts` — Tests Google Places API (New) field extraction, session tokens, field masks, and API failure handling with mocked `fetch`.
 - `frontend/src/components/ui/__tests__/LocationSelector.test.tsx` — Tests debounced search, suggestion selection, clearing, empty states, and API error states.
+- `frontend/src/components/memories/__tests__/Memories.test.tsx` — Tests `RevealCard` rendering and `MemorySlideshow` navigation/music mute controls.
 
 Run the backend test suite (with PostgreSQL running and migrations applied):
 ```powershell
@@ -344,7 +356,7 @@ SantaSync is designed for AWS deployment with the following target architecture:
 ## Known Limitations & Future Work
 
 - **AWS Production Integrations**: `CognitoAuthProvider.verify_token` and `S3StorageBackend.save_wishlist_image` are placeholders awaiting AWS Cognito and S3 deployment configuration.
-- **Secret Santa Lifecycle Extras**: Transitioning events from `drawn` to `completed` and post-draw rematching are not implemented in this version (participant dropout is supported before the draw).
+- **Secret Santa Lifecycle Extras**: Post-draw rematching is not implemented in this version (pre-draw participant dropout and marking a drawn event `completed` for SantaSync Memories are supported).
 - **Notifications**: Email/push notifications for event invites, draws, and wish claims are not implemented.
 
 ---

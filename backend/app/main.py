@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api.routes import admin, auth, events, organization_wishlists, organizations, wishes
+from app.api.routes import admin, auth, events, memories, organization_wishlists, organizations, wishes
 from app.core.config import get_settings
 
 settings = get_settings()
@@ -29,6 +29,7 @@ app.include_router(organizations.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
 app.include_router(organization_wishlists.router, prefix="/api")
 app.include_router(events.router, prefix="/api")
+app.include_router(memories.router, prefix="/api")
 app.include_router(wishes.router, prefix="/api")
 
 if settings.STORAGE_BACKEND == "local":
