@@ -166,6 +166,13 @@ export interface DrawResponse {
   message: string
 }
 
+export interface RemoveParticipantResponse {
+  participant_id: string
+  participant_name: string
+  remaining_participant_count: number
+  message: string
+}
+
 export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '') || 'http://localhost:8000'
 
@@ -329,6 +336,11 @@ export const api = {
 
   getEventParticipants: (eventId: string) =>
     request<EventParticipant[]>(`/api/events/${eventId}/participants`),
+
+  removeEventParticipant: (eventId: string, participantId: string) =>
+    request<RemoveParticipantResponse>(`/api/events/${eventId}/participants/${participantId}`, {
+      method: 'DELETE',
+    }),
 
   getMyWishlist: (eventId: string) =>
     request<ParticipantWishlistItem[]>(`/api/events/${eventId}/wishlist`),

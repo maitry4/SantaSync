@@ -26,6 +26,11 @@ class EventStatus(str, enum.Enum):
     COMPLETED = "completed"
 
 
+class ParticipantStatus(str, enum.Enum):
+    ACTIVE = "active"
+    REMOVED = "removed"
+
+
 class SecretSantaEvent(Base):
     __tablename__ = "secret_santa_events"
     __table_args__ = (
@@ -77,6 +82,10 @@ class EventParticipant(Base):
     __tablename__ = "event_participants"
     __table_args__ = (
         UniqueConstraint("event_id", "user_id", name="uq_event_participants_event_user"),
+        CheckConstraint(
+            "status IN ('active', 'removed')",
+            name="ck_event_participants_status",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -92,7 +101,15 @@ class EventParticipant(Base):
         nullable=False,
         index=True,
     )
+    status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default=ParticipantStatus.ACTIVE.value,
+        server_default="active",
+        index=True,
+    )
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     event: Mapped["SecretSantaEvent"] = relationship("SecretSantaEvent", back_populates="participants")
     user: Mapped["User"] = relationship("User")

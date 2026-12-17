@@ -209,3 +209,10 @@ class DrawResponseOut(BaseModel):
     status: str
     participant_count: int
     message: str
+
+
+class RemoveParticipantOut(BaseModel):
+    participant_id: uuid.UUID
+    participant_name: str
+    remaining_participant_count: int
+    message: str

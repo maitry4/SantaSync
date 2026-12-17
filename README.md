@@ -17,6 +17,7 @@ SantaSync is a festive gift-giving and charitable wish-fulfilment platform built
 ### Friends Secret Santa
 - **Host Secret Santa**: Create events with name, optional description, positive gift budget, currency (default `INR`), joining deadline, and gift exchange date (`joining_deadline < exchange_date`). Automatically enrolls the host without duplication and generates a unique random invite code and shareable link (`/invite/:inviteCode`).
 - **Join Existing Events**: Preview event details via an invitation link or join manually with an invite code. Enforces joining deadlines, open event status, and duplicate-participation prevention.
+- **Late Participant Dropout (Pre-Draw)**: Event organizers can remove a participant before the draw starts—even after the joining deadline has passed—with a confirmation dialog. Removed participants are soft-marked (`status='removed'`), lose access to private event details, cannot rejoin, and are excluded (along with their wishlists and restrictions) from the matching engine. Organizers cannot remove themselves, and participants cannot be removed once the draw has happened or the event is completed.
 - **Private Participant Wishlists**: Participants can add, edit, and delete multiple wishlist items (item name, optional description, optional product URL) while the event is `open`. Wishlists are visible only to the owner and their assigned Secret Santa giver.
 - **Pairing Restrictions**: Participants can exclude specific co-participants in the same event (e.g., partners or family members). Self-restrictions and post-draw edits are blocked.
 - **Constraint-Aware Matching Engine**: Uses randomized backtracking with Minimum Remaining Values (MRV) and forward checking to produce a valid derangement honoring all restrictions. Runs atomically inside a database transaction (`SELECT ... FOR UPDATE`), requires at least 3 participants, and returns a clear error without partial writes if restrictions make a draw impossible.
@@ -95,7 +96,8 @@ SantaSync/
 │   │       └── matching_engine.py      # Constraint-aware randomized derangement solver
 │   ├── tests/
 │   │   ├── test_matching_engine.py
-│   │   └── test_wish_fulfilment.py
+│   │   ├── test_wish_fulfilment.py
+│   │   └── test_late_dropout.py
 │   ├── .env.example
 │   ├── alembic.ini
 │   └── requirements.txt
@@ -137,7 +139,7 @@ SantaSync/
 | `OrganizationApplication` | `organization_applications` | One-to-one with `User` (`user_id` unique); tracks `pending`, `approved`, `rejected`. |
 | `Wishlist` | `wishlists` | Organization wish items with `approximate_price`, `address`, `image_path`, `status` (`available`, `claimed`, `fulfilled`), `claimed_by_user_id`, `expected_delivery_date`, `expected_delivery_time`, `claimed_at`, `fulfilled_at`, `not_received_count`. |
 | `SecretSantaEvent` | `secret_santa_events` | Hosted by `host_user_id` (`users.id`); stores `budget`, `currency`, `exchange_date`, `joining_deadline`, unique `invite_code`, and `status` (`open`, `drawn`, `completed`). |
-| `EventParticipant` | `event_participants` | Unique `(event_id, user_id)` linking users to Secret Santa events. |
+| `EventParticipant` | `event_participants` | Unique `(event_id, user_id)` linking users to Secret Santa events; tracks `status` (`active`, `removed`) and `removed_at`. |
 | `ParticipantWishlistItem` | `participant_wishlist_items` | Private wishlist items belonging to an `EventParticipant`. |
 | `PairingRestriction` | `pairing_restrictions` | Unique `(event_id, participant_id, restricted_user_id)` exclusion rules. |
 | `SecretSantaAssignment` | `secret_santa_assignments` | Private 1-to-1 giver/recipient mapping per event with unique giver, unique recipient, and no-self check constraint. |
@@ -179,6 +181,7 @@ SantaSync/
 - `POST /api/events/join` — Join event by invite code (Authenticated)
 - `GET /api/events/{event_id}` — Event details for participants (Member)
 - `GET /api/events/{event_id}/participants` — Participant list (Member)
+- `DELETE /api/events/{event_id}/participants/{participant_id}` — Soft-remove a participant before the draw (Host only, `open` event)
 - `POST /api/events/{event_id}/leave` — Leave an `open` event if not host (Member)
 - `GET /api/events/{event_id}/wishlist`, `POST`, `PATCH /{item_id}`, `DELETE /{item_id}` — Manage own private wishlist (Member)
 - `GET /api/events/{event_id}/restrictions`, `POST`, `DELETE /{restriction_id}` — Manage own pairing restrictions (Member)
@@ -278,6 +281,7 @@ When `ENV=development` and `AUTH_PROVIDER=dev`, `LoginPage` offers a **Local Dev
 Backend tests are located in `backend/tests/`:
 - `backend/tests/test_matching_engine.py` — Tests 3, 4, and 10 participants, multiple restrictions, minimum participant checks, and impossible restriction combinations.
 - `backend/tests/test_wish_fulfilment.py` — Tests wish lifecycle, 100-wish limit, ownership authorization, concurrent/duplicate claim prevention (`409 Conflict`), not-received reset, and receipt confirmation.
+- `backend/tests/test_late_dropout.py` — Tests pre-draw participant removal, organizer/self-removal/post-draw authorization, restriction cleanup, matching exclusion, `< 3` participant draw guard, and concurrent removal vs draw locking.
 
 Run the backend test suite (with PostgreSQL running and migrations applied):
 ```powershell
@@ -309,7 +313,7 @@ SantaSync is designed for AWS deployment with the following target architecture:
 ## Known Limitations & Future Work
 
 - **AWS Production Integrations**: `CognitoAuthProvider.verify_token` and `S3StorageBackend.save_wishlist_image` are placeholders awaiting AWS Cognito and S3 deployment configuration.
-- **Secret Santa Lifecycle Extras**: Transitioning events from `drawn` to `completed` and late-dropout rematching are not implemented in this version.
+- **Secret Santa Lifecycle Extras**: Transitioning events from `drawn` to `completed` and post-draw rematching are not implemented in this version (participant dropout is supported before the draw).
 - **Notifications**: Email/push notifications for event invites, draws, and wish claims are not implemented.
 
 ---

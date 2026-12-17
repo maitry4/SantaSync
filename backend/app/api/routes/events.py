@@ -16,6 +16,7 @@ from app.schemas.event import (
     EventParticipantOut,
     EventSummaryOut,
     MyAssignmentOut,
+    RemoveParticipantOut,
     RestrictionCreateRequest,
     RestrictionOut,
     WishlistItemCreateRequest,
@@ -103,6 +104,21 @@ def list_participants(
     db: Session = Depends(get_db),
 ) -> list[EventParticipantOut]:
     return event_service.list_event_participants(db=db, event_id=event_id, user_id=current_user.id)
+
+
+@router.delete("/{event_id}/participants/{participant_id}", response_model=RemoveParticipantOut)
+def remove_participant(
+    event_id: uuid.UUID,
+    participant_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RemoveParticipantOut:
+    return event_service.remove_participant(
+        db=db,
+        event_id=event_id,
+        participant_id=participant_id,
+        host_user=current_user,
+    )
 
 
 @router.post("/{event_id}/leave", status_code=status.HTTP_204_NO_CONTENT)

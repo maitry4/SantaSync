@@ -42,6 +42,10 @@ export default function EventDashboardPage() {
   const [confirmDrawOpen, setConfirmDrawOpen] = useState(false)
   const [drawing, setDrawing] = useState(false)
 
+  // Remove participant confirmation state
+  const [confirmRemoveTarget, setConfirmRemoveTarget] = useState<EventParticipant | null>(null)
+  const [removingParticipant, setRemovingParticipant] = useState(false)
+
   // Wishlist add/edit state
   const [itemName, setItemName] = useState('')
   const [itemDesc, setItemDesc] = useState('')
@@ -225,6 +229,24 @@ export default function EventDashboardPage() {
       navigate('/dashboard', { replace: true })
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Unable to leave event.')
+    }
+  }
+
+  const handleConfirmRemoveParticipant = async () => {
+    if (!eventId || !confirmRemoveTarget) return
+    setRemovingParticipant(true)
+    setActionError(null)
+    setActionMsg(null)
+    try {
+      const res = await api.removeEventParticipant(eventId, confirmRemoveTarget.id)
+      setConfirmRemoveTarget(null)
+      setActionMsg(res.message)
+      await loadAll()
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Unable to remove participant.')
+      setConfirmRemoveTarget(null)
+    } finally {
+      setRemovingParticipant(false)
     }
   }
 
@@ -740,19 +762,66 @@ export default function EventDashboardPage() {
                   </span>
                 </div>
 
+                {event.is_host && !isOpen && (
+                  <p className="mt-3 rounded-2xl border border-gold bg-gold/15 px-3.5 py-2.5 text-xs font-bold text-cocoa">
+                    The draw has already happened, so participants can no longer be removed.
+                  </p>
+                )}
+
+                {confirmRemoveTarget && (
+                  <div className="mt-4 rounded-2xl border-2 border-xmasred bg-white p-4">
+                    <h3 className="font-display text-base font-bold text-xmasred">
+                      Remove {confirmRemoveTarget.name}?
+                    </h3>
+                    <p className="mt-1 text-xs text-cocoa/85">
+                      {confirmRemoveTarget.name} will no longer be part of this event, will lose access to
+                      private event details, and will be excluded from the Secret Santa draw.
+                    </p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={removingParticipant}
+                        onClick={handleConfirmRemoveParticipant}
+                        className="rounded-full bg-xmasred px-4 py-1.5 font-display text-xs font-bold text-cream disabled:opacity-60"
+                      >
+                        {removingParticipant ? 'Removing...' : 'Confirm Remove'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={removingParticipant}
+                        onClick={() => setConfirmRemoveTarget(null)}
+                        className="rounded-full border border-cocoa/20 px-4 py-1.5 font-display text-xs font-bold text-cocoa"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <ul className="mt-4 divide-y divide-cocoa/10">
                   {participants.map((p) => (
-                    <li key={p.id} className="flex items-center justify-between py-2.5">
-                      <span className="font-display text-sm font-bold text-cocoa">
-                        {p.name}
-                        {p.user_id === user?.id && (
-                          <span className="ml-1.5 text-xs font-normal text-cocoa/70">(You)</span>
-                        )}
-                      </span>
-                      {p.is_host && (
-                        <span className="rounded-full bg-xmasred/15 px-2.5 py-0.5 font-display text-xs font-bold text-xmasred">
-                          Host
+                    <li key={p.id} className="flex items-center justify-between gap-2 py-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-display text-sm font-bold text-cocoa">
+                          {p.name}
+                          {p.user_id === user?.id && (
+                            <span className="ml-1.5 text-xs font-normal text-cocoa/70">(You)</span>
+                          )}
                         </span>
+                        {p.is_host && (
+                          <span className="rounded-full bg-xmasred/15 px-2.5 py-0.5 font-display text-xs font-bold text-xmasred">
+                            Host
+                          </span>
+                        )}
+                      </div>
+                      {event.is_host && isOpen && !p.is_host && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRemoveTarget(p)}
+                          className="rounded-full border border-xmasred/30 bg-white px-3 py-1 font-display text-xs font-bold text-xmasdeep transition-colors hover:bg-xmasred hover:text-cream"
+                        >
+                          Remove
+                        </button>
                       )}
                     </li>
                   ))}

@@ -1,9 +1,9 @@
-from datetime import date
+from datetime import date, datetime, timezone
 import secrets
 import uuid
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -11,6 +11,7 @@ from app.models.secret_santa import (
     EventParticipant,
     EventStatus,
     PairingRestriction,
+    ParticipantStatus,
     ParticipantWishlistItem,
     SecretSantaAssignment,
     SecretSantaEvent,
@@ -23,6 +24,7 @@ from app.schemas.event import (
     EventParticipantOut,
     EventSummaryOut,
     MyAssignmentOut,
+    RemoveParticipantOut,
     RestrictionOut,
     WishlistItemCreateRequest,
     WishlistItemOut,
@@ -61,19 +63,26 @@ def _get_participant_or_403(db: Session, event_id: uuid.UUID, user_id: uuid.UUID
         select(EventParticipant).where(
             EventParticipant.event_id == event_id,
             EventParticipant.user_id == user_id,
+            EventParticipant.status == ParticipantStatus.ACTIVE.value,
         )
     )
     if participant is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="You are not a participant in this Secret Santa event.",
+            detail="You are not an active participant in this Secret Santa event.",
         )
     return participant
 
 
 def _to_event_summary(db: Session, event: SecretSantaEvent, current_user_id: uuid.UUID) -> EventSummaryOut:
     participant_count = (
-        db.scalar(select(func.count(EventParticipant.id)).where(EventParticipant.event_id == event.id)) or 0
+        db.scalar(
+            select(func.count(EventParticipant.id)).where(
+                EventParticipant.event_id == event.id,
+                EventParticipant.status == ParticipantStatus.ACTIVE.value,
+            )
+        )
+        or 0
     )
     return EventSummaryOut(
         id=event.id,
@@ -125,7 +134,10 @@ def list_user_events(db: Session, user_id: uuid.UUID) -> list[EventSummaryOut]:
         select(SecretSantaEvent)
         .join(EventParticipant, EventParticipant.event_id == SecretSantaEvent.id)
         .options(joinedload(SecretSantaEvent.host_user))
-        .where(EventParticipant.user_id == user_id)
+        .where(
+            EventParticipant.user_id == user_id,
+            EventParticipant.status == ParticipantStatus.ACTIVE.value,
+        )
         .order_by(SecretSantaEvent.created_at.desc())
     ).all()
     return [_to_event_summary(db, event, user_id) for event in events]
@@ -155,24 +167,38 @@ def get_invite_preview(
         )
 
     participant_count = (
-        db.scalar(select(func.count(EventParticipant.id)).where(EventParticipant.event_id == event.id)) or 0
+        db.scalar(
+            select(func.count(EventParticipant.id)).where(
+                EventParticipant.event_id == event.id,
+                EventParticipant.status == ParticipantStatus.ACTIVE.value,
+            )
+        )
+        or 0
     )
 
     already_joined = False
+    was_removed = False
     if current_user is not None:
         existing = db.scalar(
-            select(EventParticipant.id).where(
+            select(EventParticipant).where(
                 EventParticipant.event_id == event.id,
                 EventParticipant.user_id == current_user.id,
             )
         )
-        already_joined = existing is not None
+        if existing is not None:
+            if existing.status == ParticipantStatus.ACTIVE.value:
+                already_joined = True
+            else:
+                was_removed = True
 
     can_join = True
     blocked_reason: str | None = None
     if already_joined:
         can_join = False
         blocked_reason = "You have already joined this Secret Santa event."
+    elif was_removed:
+        can_join = False
+        blocked_reason = "You were removed from this event by the organizer."
     elif event.status != EventStatus.OPEN.value:
         can_join = False
         blocked_reason = "This Secret Santa draw has already started and is closed to new participants."
@@ -218,6 +244,11 @@ def join_event_by_code(db: Session, user: User, invite_code: str) -> EventSummar
         )
     )
     if existing is not None:
+        if existing.status == ParticipantStatus.REMOVED.value:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You were removed from this event by the organizer and cannot rejoin.",
+            )
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="You are already a participant in this event.",
@@ -260,7 +291,10 @@ def list_event_participants(
     participants = db.scalars(
         select(EventParticipant)
         .options(joinedload(EventParticipant.user))
-        .where(EventParticipant.event_id == event.id)
+        .where(
+            EventParticipant.event_id == event.id,
+            EventParticipant.status == ParticipantStatus.ACTIVE.value,
+        )
         .order_by(EventParticipant.joined_at.asc())
     ).all()
 
@@ -274,6 +308,109 @@ def list_event_participants(
         )
         for p in participants
     ]
+
+
+def remove_participant(
+    db: Session,
+    event_id: uuid.UUID,
+    participant_id: uuid.UUID,
+    host_user: User,
+) -> RemoveParticipantOut:
+    # Lock the event row so concurrent draw & removal operations serialize cleanly
+    event = db.scalar(
+        select(SecretSantaEvent)
+        .where(SecretSantaEvent.id == event_id)
+        .with_for_update()
+    )
+    if event is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Secret Santa event not found.")
+
+    if event.host_user_id != host_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the event organizer can remove participants.",
+        )
+
+    if event.status == EventStatus.DRAWN.value:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The Secret Santa draw has already happened. Participants cannot be removed after assignments are generated.",
+        )
+    if event.status == EventStatus.COMPLETED.value:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This Secret Santa event has already been completed. Participants cannot be removed.",
+        )
+    if event.status != EventStatus.OPEN.value:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Participants can only be removed while the event is open.",
+        )
+
+    participant = db.scalar(
+        select(EventParticipant).where(
+            EventParticipant.id == participant_id,
+            EventParticipant.event_id == event.id,
+        )
+    )
+    if participant is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Participant not found in this Secret Santa event.",
+        )
+
+    if participant.user_id == event.host_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The event organizer cannot remove themselves from the event.",
+        )
+
+    if participant.status == ParticipantStatus.REMOVED.value:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This participant has already been removed from the event.",
+        )
+
+    participant_name = participant.user.name
+    participant.status = ParticipantStatus.REMOVED.value
+    participant.removed_at = datetime.now(timezone.utc)
+
+    # Remove pairing restrictions involving the dropped participant so they cannot affect matching
+    db.execute(
+        delete(PairingRestriction).where(
+            PairingRestriction.event_id == event.id,
+            or_(
+                PairingRestriction.participant_id == participant.id,
+                PairingRestriction.restricted_user_id == participant.user_id,
+            ),
+        )
+    )
+
+    db.commit()
+
+    remaining_count = (
+        db.scalar(
+            select(func.count(EventParticipant.id)).where(
+                EventParticipant.event_id == event.id,
+                EventParticipant.status == ParticipantStatus.ACTIVE.value,
+            )
+        )
+        or 0
+    )
+
+    message = f"{participant_name} has been removed from the event."
+    if remaining_count < 3:
+        message += (
+            f" Note: only {remaining_count} active participant(s) remain; "
+            "at least 3 are required before you can start the draw."
+        )
+
+    return RemoveParticipantOut(
+        participant_id=participant.id,
+        participant_name=participant_name,
+        remaining_participant_count=remaining_count,
+        message=message,
+    )
 
 
 def leave_event(db: Session, event_id: uuid.UUID, user_id: uuid.UUID) -> None:
@@ -463,12 +600,13 @@ def add_restriction(
         .where(
             EventParticipant.event_id == event.id,
             EventParticipant.user_id == restricted_user_id,
+            EventParticipant.status == ParticipantStatus.ACTIVE.value,
         )
     )
     if target_participant is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="The selected user is not a participant in this event.",
+            detail="The selected user is not an active participant in this event.",
         )
 
     restriction = PairingRestriction(
@@ -548,7 +686,10 @@ def run_event_draw(db: Session, event_id: uuid.UUID, host_user: User) -> DrawRes
         )
 
     participants = db.scalars(
-        select(EventParticipant).where(EventParticipant.event_id == event.id)
+        select(EventParticipant).where(
+            EventParticipant.event_id == event.id,
+            EventParticipant.status == ParticipantStatus.ACTIVE.value,
+        )
     ).all()
 
     if len(participants) < 3:
