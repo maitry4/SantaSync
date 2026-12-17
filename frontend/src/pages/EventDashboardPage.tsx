@@ -12,6 +12,7 @@ import {
   type SecretSantaEvent,
 } from '../lib/api'
 import { formatCurrency, formatDate, openAmazonGiftSearch } from '../lib/format'
+import { formatLocationSummary } from '../lib/location'
 
 const STATUS_BADGE: Record<string, string> = {
   open: 'bg-emerald-100 text-emerald-800',
@@ -405,6 +406,13 @@ export default function EventDashboardPage() {
               </div>
             </dl>
 
+            <div className="mt-4 rounded-2xl border border-cocoa/10 bg-white/75 px-4 py-3 text-sm text-cocoa/85">
+              <span className="font-display text-xs font-bold uppercase text-cocoa/65">Exchange Location: </span>
+              <span className="font-bold text-cocoa">
+                {formatLocationSummary(event.location) || 'Remote / No specific location'}
+              </span>
+            </div>
+
             {/* Draw Confirmation Panel */}
             {confirmDrawOpen && (
               <div className="mt-6 rounded-2xl border-2 border-xmasred bg-white p-5">
@@ -534,6 +542,11 @@ export default function EventDashboardPage() {
               <div className="mt-6 rounded-2xl bg-white p-5 shadow-sm">
                 <p className="text-sm text-cocoa/75">You are buying a gift for:</p>
                 <p className="mt-1 font-display text-2xl font-bold text-xmasred">{assignment.recipient_name}</p>
+                {assignment.recipient_city && (
+                  <p className="mt-1 text-sm text-cocoa/80">
+                    City: <strong>{assignment.recipient_city}</strong>
+                  </p>
+                )}
                 <div className="mt-3 flex flex-wrap gap-4 text-sm text-cocoa/80">
                   <span>
                     Budget: <strong>{formatCurrency(assignment.budget, assignment.currency)}</strong>
@@ -879,6 +892,11 @@ export default function EventDashboardPage() {
                         {p.joined_late && (
                           <span className="rounded-full bg-gold/30 px-2.5 py-0.5 font-display text-xs font-bold text-cocoa">
                             Late Arrival
+                          </span>
+                        )}
+                        {p.city && (
+                          <span className="rounded-full bg-parchment px-2.5 py-0.5 text-xs font-medium text-cocoa/80">
+                            {p.city}
                           </span>
                         )}
                       </div>

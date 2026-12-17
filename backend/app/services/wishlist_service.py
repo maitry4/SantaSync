@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.models.user import User, UserRole
 from app.models.wishlist import WishStatus, Wishlist
+from app.schemas.location import LocationData, format_city_display
 from app.schemas.wishlist import PublicWishOut, UserClaimedWishOut, WishlistOut
 
 MAX_WISHES_PER_ORGANIZATION = 100
@@ -27,6 +28,14 @@ def _to_wishlist_out(wish: Wishlist) -> WishlistOut:
         description=wish.description,
         approximate_price=wish.approximate_price,
         address=wish.address,
+        address_details=wish.address_details,
+        location_place_id=wish.location_place_id,
+        location_formatted=wish.location_formatted,
+        city=wish.city,
+        state=wish.state,
+        country=wish.country,
+        latitude=wish.latitude,
+        longitude=wish.longitude,
         image_path=wish.image_path,
         status=wish.status,
         claimed_by_user_id=wish.claimed_by_user_id,
@@ -43,13 +52,26 @@ def _to_wishlist_out(wish: Wishlist) -> WishlistOut:
 
 
 def _to_public_wish_out(wish: Wishlist) -> PublicWishOut:
+    org_app = wish.organization_user.organization_application
+    city = wish.city or (org_app.city if org_app else None)
+    state = wish.state or (org_app.state if org_app else None)
+    country = wish.country or (org_app.country if org_app else None)
+    location_display = format_city_display(
+        city,
+        state,
+        country,
+        fallback=(org_app.location_formatted if org_app else None),
+    )
     return PublicWishOut(
         id=wish.id,
         organization_name=_resolve_organization_name(wish.organization_user),
         title=wish.title,
         description=wish.description,
         approximate_price=wish.approximate_price,
-        address=wish.address,
+        city=city,
+        state=state,
+        country=country,
+        location_display=location_display,
         image_path=wish.image_path,
         status=wish.status,
         created_at=wish.created_at,
@@ -64,6 +86,11 @@ def _to_user_claimed_out(wish: Wishlist) -> UserClaimedWishOut:
         description=wish.description,
         approximate_price=wish.approximate_price,
         address=wish.address,
+        address_details=wish.address_details,
+        location_formatted=wish.location_formatted,
+        city=wish.city,
+        state=wish.state,
+        country=wish.country,
         image_path=wish.image_path,
         status=wish.status,
         expected_delivery_date=wish.expected_delivery_date,
@@ -80,6 +107,8 @@ def create_wishlist(
     description: str | None,
     approximate_price: Decimal,
     address: str,
+    address_details: str | None = None,
+    location: LocationData | None = None,
     image_path: str | None = None,
 ) -> WishlistOut:
     if approximate_price <= 0:
@@ -108,6 +137,14 @@ def create_wishlist(
         description=description.strip() if description and description.strip() else None,
         approximate_price=approximate_price,
         address=address.strip(),
+        address_details=address_details.strip() if address_details and address_details.strip() else None,
+        location_place_id=location.place_id if location else None,
+        location_formatted=location.formatted_address if location else None,
+        city=location.city if location else None,
+        state=location.state if location else None,
+        country=location.country if location else None,
+        latitude=location.latitude if location else None,
+        longitude=location.longitude if location else None,
         image_path=image_path,
         status=WishStatus.AVAILABLE.value,
     )
@@ -143,6 +180,10 @@ def update_organization_wish(
     description_provided: bool = False,
     approximate_price: Decimal | None = None,
     address: str | None = None,
+    address_details: str | None = None,
+    address_details_provided: bool = False,
+    location: LocationData | None = None,
+    location_provided: bool = False,
     image_path: str | None = None,
 ) -> WishlistOut:
     wish = db.scalar(
@@ -186,6 +227,18 @@ def update_organization_wish(
                 detail="Delivery address must be at least 5 characters.",
             )
         wish.address = address.strip()
+    if address_details_provided:
+        wish.address_details = (
+            address_details.strip() if address_details and address_details.strip() else None
+        )
+    if location_provided:
+        wish.location_place_id = location.place_id if location else None
+        wish.location_formatted = location.formatted_address if location else None
+        wish.city = location.city if location else None
+        wish.state = location.state if location else None
+        wish.country = location.country if location else None
+        wish.latitude = location.latitude if location else None
+        wish.longitude = location.longitude if location else None
     if image_path is not None:
         wish.image_path = image_path
 

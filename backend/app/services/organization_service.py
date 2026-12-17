@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.models.organization_application import ApplicationStatus, OrganizationApplication
 from app.models.user import User, UserRole
+from app.schemas.location import LocationData
 
 
 def get_user_application(db: Session, user_id: uuid.UUID) -> OrganizationApplication | None:
@@ -21,6 +22,7 @@ def submit_organization_application(
     user: User,
     organization_name: str,
     description: str | None,
+    location: LocationData | None = None,
 ) -> OrganizationApplication:
     if user.role == UserRole.ORGANIZATION.value:
         raise HTTPException(
@@ -44,6 +46,13 @@ def submit_organization_application(
         user_id=user.id,
         organization_name=organization_name.strip(),
         description=description.strip() if description and description.strip() else None,
+        location_place_id=location.place_id if location else None,
+        location_formatted=location.formatted_address if location else None,
+        city=location.city if location else None,
+        state=location.state if location else None,
+        country=location.country if location else None,
+        latitude=location.latitude if location else None,
+        longitude=location.longitude if location else None,
         status=ApplicationStatus.PENDING.value,
     )
     db.add(application)

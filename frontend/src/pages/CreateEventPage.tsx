@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import DashboardLayout from '../components/layout/DashboardLayout'
-import { api, ApiError } from '../lib/api'
+import LocationSelector from '../components/ui/LocationSelector'
+import { api, ApiError, type LocationData } from '../lib/api'
 
 export default function CreateEventPage() {
   const navigate = useNavigate()
@@ -12,6 +13,7 @@ export default function CreateEventPage() {
   const [currency, setCurrency] = useState('INR')
   const [joiningDeadline, setJoiningDeadline] = useState('')
   const [exchangeDate, setExchangeDate] = useState('')
+  const [exchangeLocation, setExchangeLocation] = useState<LocationData | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -42,6 +44,7 @@ export default function CreateEventPage() {
         currency: currency.trim() || 'INR',
         joining_deadline: joiningDeadline,
         exchange_date: exchangeDate,
+        location: exchangeLocation,
       })
       navigate(`/events/${created.id}`, { replace: true })
     } catch (err) {
@@ -177,6 +180,16 @@ export default function CreateEventPage() {
               />
             </div>
           </div>
+
+          <LocationSelector
+            id="event-location"
+            label="Exchange Location"
+            mode="general"
+            value={exchangeLocation}
+            onChange={setExchangeLocation}
+            placeholder="Search a city, locality, or venue (leave blank if remote)..."
+            helperText="Optional — leave blank if this Secret Santa exchange is completely remote."
+          />
 
           <div className="pt-2">
             <button type="submit" disabled={submitting} className="pill-btn disabled:opacity-60">

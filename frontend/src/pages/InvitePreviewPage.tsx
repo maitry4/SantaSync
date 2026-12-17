@@ -4,6 +4,7 @@ import DashboardLayout from '../components/layout/DashboardLayout'
 import { useAuth } from '../context/AuthContext'
 import { api, ApiError, type EventInvitePreview } from '../lib/api'
 import { formatCurrency, formatDate } from '../lib/format'
+import { formatLocationSummary } from '../lib/location'
 
 export default function InvitePreviewPage() {
   const { inviteCode = '' } = useParams<{ inviteCode: string }>()
@@ -119,6 +120,11 @@ export default function InvitePreviewPage() {
                 </dd>
               </div>
             </dl>
+
+            <p className="mt-4 text-sm text-cocoa/85">
+              <strong>Exchange Location:</strong>{' '}
+              {formatLocationSummary(preview.location) || 'Remote / No specific location'}
+            </p>
 
             <p className="mt-4 text-sm text-cocoa/75">
               {preview.participant_count}{' '}

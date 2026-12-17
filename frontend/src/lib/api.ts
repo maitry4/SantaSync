@@ -1,3 +1,7 @@
+import type { LocationData } from './location'
+
+export type { LocationData }
+
 export type UserRole = 'user' | 'organization' | 'admin'
 export type ApplicationStatus = 'pending' | 'approved' | 'rejected'
 
@@ -6,16 +10,26 @@ export interface User {
   name: string
   email: string
   role: UserRole
+  location_place_id?: string | null
+  location_formatted?: string | null
+  city?: string | null
+  state?: string | null
+  country?: string | null
+  show_city_to_participants?: boolean
   created_at: string
 }
 
 export interface OrganizationApplication {
   id: string
   organization_name: string
-  description: string | None
+  description: string | null
+  location_formatted?: string | null
+  city?: string | null
+  state?: string | null
+  country?: string | null
   status: ApplicationStatus
   created_at: string
-  reviewed_at: string | None
+  reviewed_at: string | null
 }
 
 export interface AuthMeResponse {
@@ -26,10 +40,14 @@ export interface AuthMeResponse {
 export interface AdminApplication {
   id: string
   organization_name: string
-  description: string | None
+  description: string | null
+  location_formatted?: string | null
+  city?: string | null
+  state?: string | null
+  country?: string | null
   status: ApplicationStatus
   created_at: string
-  reviewed_at: string | None
+  reviewed_at: string | null
   applicant_name: string
   applicant_email: string
 }
@@ -43,6 +61,14 @@ export interface Wishlist {
   description: string | null
   approximate_price: number | string
   address: string
+  address_details?: string | null
+  location_place_id?: string | null
+  location_formatted?: string | null
+  city?: string | null
+  state?: string | null
+  country?: string | null
+  latitude?: number | null
+  longitude?: number | null
   image_path: string | null
   status: WishStatus
   claimed_by_user_id: string | null
@@ -63,7 +89,10 @@ export interface PublicWish {
   title: string
   description: string | null
   approximate_price: number | string
-  address: string
+  city?: string | null
+  state?: string | null
+  country?: string | null
+  location_display?: string | null
   image_path: string | null
   status: WishStatus
   created_at: string
@@ -76,6 +105,11 @@ export interface UserClaimedWish {
   description: string | null
   approximate_price: number | string
   address: string
+  address_details?: string | null
+  location_formatted?: string | null
+  city?: string | null
+  state?: string | null
+  country?: string | null
   image_path: string | null
   status: WishStatus
   expected_delivery_date: string | null
@@ -96,6 +130,7 @@ export interface SecretSantaEvent {
   currency: string
   exchange_date: string
   joining_deadline: string
+  location?: LocationData | null
   invite_code: string
   late_joining_enabled: boolean
   status: EventStatus
@@ -113,6 +148,7 @@ export interface EventInvitePreview {
   currency: string
   exchange_date: string
   joining_deadline: string
+  location?: LocationData | null
   invite_code: string
   late_joining_enabled: boolean
   status: EventStatus
@@ -127,6 +163,7 @@ export interface EventParticipant {
   id: string
   user_id: string
   name: string
+  city?: string | null
   is_host: boolean
   joined_late: boolean
   joined_at: string
@@ -159,6 +196,7 @@ export interface MyAssignment {
   exchange_date: string
   recipient_user_id: string
   recipient_name: string
+  recipient_city?: string | null
   recipient_wishlist: ParticipantWishlistItem[]
 }
 
@@ -237,7 +275,20 @@ export const api = {
       method: 'POST',
     }),
 
-  applyAsOrganization: (payload: { organization_name: string; description?: string }) =>
+  updateProfileLocation: (payload: {
+    location: LocationData | null
+    show_city_to_participants: boolean
+  }) =>
+    request<User>('/api/auth/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  applyAsOrganization: (payload: {
+    organization_name: string
+    description?: string
+    location?: LocationData | null
+  }) =>
     request<OrganizationApplication>('/api/organizations/apply', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -313,6 +364,7 @@ export const api = {
     currency: string
     exchange_date: string
     joining_deadline: string
+    location?: LocationData | null
   }) =>
     request<SecretSantaEvent>('/api/events', {
       method: 'POST',

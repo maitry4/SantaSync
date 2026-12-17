@@ -21,6 +21,7 @@ def apply_as_organization(
         user=current_user,
         organization_name=payload.organization_name,
         description=payload.description,
+        location=payload.location,
     )
     return application
 

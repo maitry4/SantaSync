@@ -7,7 +7,7 @@ from app.api.deps import get_current_user
 from app.core.config import Settings, get_settings
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.auth import AuthMeResponse, DevLoginRequest, DevLoginResponse
+from app.schemas.auth import AuthMeResponse, DevLoginRequest, DevLoginResponse, ProfileLocationUpdateRequest, UserOut
 from app.services.auth_provider import AuthIdentity, DevAuthProvider
 from app.services.organization_service import get_user_application
 from app.services.user_service import get_or_create_user_from_identity, normalize_email
@@ -22,6 +22,32 @@ def get_me(
 ) -> AuthMeResponse:
     application = get_user_application(db, current_user.id)
     return AuthMeResponse(user=current_user, organization_application=application)
+
+
+@router.patch("/profile", response_model=UserOut)
+def update_profile_location(
+    payload: ProfileLocationUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserOut:
+    if payload.location is None:
+        current_user.location_place_id = None
+        current_user.location_formatted = None
+        current_user.city = None
+        current_user.state = None
+        current_user.country = None
+        current_user.show_city_to_participants = False
+    else:
+        current_user.location_place_id = payload.location.place_id
+        current_user.location_formatted = payload.location.formatted_address
+        current_user.city = payload.location.city
+        current_user.state = payload.location.state
+        current_user.country = payload.location.country
+        current_user.show_city_to_participants = payload.show_city_to_participants
+
+    db.commit()
+    db.refresh(current_user)
+    return current_user
 
 
 @router.post("/logout")

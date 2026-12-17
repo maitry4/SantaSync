@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from app.models.organization_application import ApplicationStatus
 from app.models.user import UserRole
+from app.schemas.location import CityLocationData
 
 
 class UserOut(BaseModel):
@@ -14,7 +15,18 @@ class UserOut(BaseModel):
     name: str
     email: EmailStr
     role: UserRole
+    location_place_id: str | None = None
+    location_formatted: str | None = None
+    city: str | None = None
+    state: str | None = None
+    country: str | None = None
+    show_city_to_participants: bool = False
     created_at: datetime
+
+
+class ProfileLocationUpdateRequest(BaseModel):
+    location: CityLocationData | None = None
+    show_city_to_participants: bool = False
 
 
 class ApplicationSummaryOut(BaseModel):
@@ -23,6 +35,10 @@ class ApplicationSummaryOut(BaseModel):
     id: uuid.UUID
     organization_name: str
     description: str | None
+    location_formatted: str | None = None
+    city: str | None = None
+    state: str | None = None
+    country: str | None = None
     status: ApplicationStatus
     created_at: datetime
     reviewed_at: datetime | None

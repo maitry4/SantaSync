@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import DashboardLayout from '../components/layout/DashboardLayout'
+import LocationSelector from '../components/ui/LocationSelector'
 import { useAuth } from '../context/AuthContext'
 import {
   API_BASE_URL,
   api,
   ApiError,
+  type LocationData,
   type PublicWish,
   type SecretSantaEvent,
   type UserClaimedWish,
 } from '../lib/api'
 import { img } from '../lib/assets'
 import { formatCurrency, formatDate, openAmazonGiftSearch } from '../lib/format'
+import { formatLocationSummary } from '../lib/location'
 
 const PRIMARY_OPTIONS = [
   {
@@ -57,15 +60,39 @@ export default function UserDashboardPage() {
 
   const [orgName, setOrgName] = useState('')
   const [orgDescription, setOrgDescription] = useState('')
+  const [orgLocation, setOrgLocation] = useState<LocationData | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+
+  // Participant city profile state
+  const [profileLocation, setProfileLocation] = useState<LocationData | null>(null)
+  const [showCityToParticipants, setShowCityToParticipants] = useState(false)
+  const [savingProfile, setSavingProfile] = useState(false)
+  const [profileMsg, setProfileMsg] = useState<string | null>(null)
+  const [profileError, setProfileError] = useState<string | null>(null)
 
   useEffect(() => {
     if (user?.role === 'organization' || application?.status === 'approved') {
       navigate('/organization/dashboard', { replace: true })
     }
   }, [user, application, navigate])
+
+  useEffect(() => {
+    if (!user) return
+    if (user.city || user.location_formatted || user.location_place_id) {
+      setProfileLocation({
+        place_id: user.location_place_id ?? null,
+        formatted_address: user.location_formatted ?? null,
+        city: user.city ?? null,
+        state: user.state ?? null,
+        country: user.country ?? null,
+      })
+    } else {
+      setProfileLocation(null)
+    }
+    setShowCityToParticipants(Boolean(user.show_city_to_participants))
+  }, [user])
 
   const loadWishes = useCallback(async () => {
     setWishesLoading(true)
@@ -149,6 +176,29 @@ export default function UserDashboardPage() {
     }
   }
 
+  const handleSaveProfileLocation = async (e: FormEvent) => {
+    e.preventDefault()
+    setProfileMsg(null)
+    setProfileError(null)
+    setSavingProfile(true)
+    try {
+      await api.updateProfileLocation({
+        location: profileLocation,
+        show_city_to_participants: profileLocation ? showCityToParticipants : false,
+      })
+      await refreshMe()
+      setProfileMsg(
+        profileLocation
+          ? 'Your city preferences have been saved.'
+          : 'Your city has been cleared from your profile.',
+      )
+    } catch (err) {
+      setProfileError(err instanceof ApiError ? err.message : 'Failed to update city preferences.')
+    } finally {
+      setSavingProfile(false)
+    }
+  }
+
   const handleApply = async (e: FormEvent) => {
     e.preventDefault()
     setErrorMsg(null)
@@ -159,11 +209,13 @@ export default function UserDashboardPage() {
       await api.applyAsOrganization({
         organization_name: orgName.trim(),
         description: orgDescription.trim() || undefined,
+        location: orgLocation,
       })
       await refreshMe()
       setSuccessMsg('Your organization application has been submitted and is pending admin review.')
       setOrgName('')
       setOrgDescription('')
+      setOrgLocation(null)
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Failed to submit application.')
     } finally {
@@ -264,6 +316,11 @@ export default function UserDashboardPage() {
                   <p className="mt-1 text-sm text-cocoa/75">
                     Budget: {formatCurrency(ev.budget, ev.currency)} · Exchange: {formatDate(ev.exchange_date)}
                   </p>
+                  {formatLocationSummary(ev.location) && (
+                    <p className="mt-1 text-xs text-cocoa/75">
+                      Location: <strong>{formatLocationSummary(ev.location)}</strong>
+                    </p>
+                  )}
                 </div>
                 <div className="mt-4 flex items-center justify-between text-xs font-bold text-cocoa/70">
                   <span>{ev.participant_count} participants</span>
@@ -326,7 +383,8 @@ export default function UserDashboardPage() {
               <strong>{formatCurrency(claimingWish.approximate_price, 'INR')}</strong>
             </p>
             <p className="mt-2 rounded-xl bg-parchment/60 p-3 text-xs text-cocoa">
-              <strong>Delivery Address:</strong> {claimingWish.address}
+              <strong>Organization Location:</strong>{' '}
+              {claimingWish.location_display || 'Full delivery address will be revealed right after you confirm.'}
             </p>
 
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -413,7 +471,8 @@ export default function UserDashboardPage() {
                     <h3 className="mt-1 font-display text-lg font-bold text-cocoa">{wish.title}</h3>
                     {wish.description && <p className="mt-1 text-sm text-cocoa/80">{wish.description}</p>}
                     <p className="mt-2 text-xs text-cocoa/75">
-                      <strong>Delivery Location:</strong> {wish.address}
+                      <strong>Location:</strong>{' '}
+                      {wish.location_display || 'City / delivery details shared upon claiming'}
                     </p>
                   </div>
                 </div>
@@ -467,6 +526,11 @@ export default function UserDashboardPage() {
                   <p className="mt-1 text-xs text-cocoa/80">
                     <strong>Delivery Address:</strong> {claim.address}
                   </p>
+                  {claim.address_details && (
+                    <p className="mt-1 text-xs text-cocoa/75">
+                      <strong>Address Details:</strong> {claim.address_details}
+                    </p>
+                  )}
                   {claim.expected_delivery_date && (
                     <p className="mt-1 text-xs text-cocoa/80">
                       <strong>Expected Delivery:</strong> {formatDate(claim.expected_delivery_date)}
@@ -478,6 +542,64 @@ export default function UserDashboardPage() {
             </div>
           </div>
         )}
+      </section>
+
+      {/* Participant City & Privacy Preferences */}
+      <section
+        aria-labelledby="profile-location-heading"
+        className="mt-10 rounded-3xl bg-cream p-6 shadow-md md:p-8"
+        style={{ boxShadow: '0 8px 18px rgba(90, 50, 30, 0.14)' }}
+      >
+        <h2 id="profile-location-heading" className="font-display text-2xl font-bold text-cocoa">
+          My City & Privacy
+        </h2>
+        <p className="mt-1 text-base text-cocoa/80">
+          Optionally share your city for Secret Santa exchanges. Your exact address and coordinates are never stored or shown.
+        </p>
+
+        {profileMsg && (
+          <div className="mt-4 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            {profileMsg}
+          </div>
+        )}
+
+        {profileError && (
+          <div className="mt-4 rounded-2xl border border-xmasred/40 bg-xmasred/10 px-4 py-3 text-sm text-xmasdeep">
+            {profileError}
+          </div>
+        )}
+
+        <form onSubmit={handleSaveProfileLocation} className="mt-5 space-y-4 md:max-w-xl">
+          <LocationSelector
+            id="profile-city"
+            label="My City"
+            mode="city"
+            value={profileLocation}
+            onChange={(loc) => {
+              setProfileLocation(loc)
+              if (!loc) setShowCityToParticipants(false)
+            }}
+            placeholder="Search for your city..."
+            helperText="Only your city name is stored — never your street address or coordinates."
+          />
+
+          <label className="flex items-start gap-2.5 text-sm text-cocoa">
+            <input
+              type="checkbox"
+              checked={showCityToParticipants}
+              disabled={!profileLocation}
+              onChange={(e) => setShowCityToParticipants(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-cocoa/30 text-xmasred focus:ring-xmasred disabled:opacity-50"
+            />
+            <span>Show my city to other participants in my Secret Santa events</span>
+          </label>
+
+          <div>
+            <button type="submit" disabled={savingProfile} className="pill-btn text-sm disabled:opacity-60">
+              {savingProfile ? 'Saving...' : 'Save City Preferences'}
+            </button>
+          </div>
+        </form>
       </section>
 
       {/* Separate Apply as an Organization Section */}
@@ -525,6 +647,15 @@ export default function UserDashboardPage() {
         {application ? (
           <div className="mt-5 rounded-2xl border border-cocoa/10 bg-parchment/70 p-5">
             <p className="font-display text-lg font-bold text-cocoa">{application.organization_name}</p>
+            {(application.location_formatted || application.city) && (
+              <p className="mt-1 text-sm text-cocoa/80">
+                Location:{' '}
+                <strong>
+                  {application.location_formatted ||
+                    [application.city, application.state, application.country].filter(Boolean).join(', ')}
+                </strong>
+              </p>
+            )}
             {application.description && <p className="mt-1 text-cocoa/85">{application.description}</p>}
             <p className="mt-3 text-sm text-cocoa/70">
               Submitted on {new Date(application.created_at).toLocaleDateString()}
@@ -574,6 +705,16 @@ export default function UserDashboardPage() {
                 className="mt-1 w-full rounded-xl border border-cocoa/20 bg-white px-3.5 py-2.5 text-base text-cocoa focus:border-xmasred focus:outline-none"
               />
             </div>
+
+            <LocationSelector
+              id="org-location"
+              label="Organization City / Location"
+              mode="general"
+              value={orgLocation}
+              onChange={setOrgLocation}
+              placeholder="Search your organization's city or location..."
+              helperText="Helps supporters know which city or region your organization serves."
+            />
 
             <div>
               <button

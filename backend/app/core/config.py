@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     S3_BUCKET_NAME: str = ""
     S3_REGION: str = ""
 
+    # Optional server-side Google Places key (never exposed to frontend or stored in DB)
+    GOOGLE_PLACES_SERVER_API_KEY: str = ""
+
     @field_validator("CORS_ORIGINS", "ADMIN_EMAILS", mode="before")
     @classmethod
     def split_csv(cls, value: object) -> list[str]:

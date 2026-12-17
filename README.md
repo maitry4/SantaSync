@@ -153,6 +153,7 @@ SantaSync/
 ### Health & Auth
 - `GET /api/health` — Health check (Public)
 - `GET /api/auth/me` — Current user & organization application status (Authenticated)
+- `PATCH /api/auth/profile` — Update optional participant city & `show_city_to_participants` privacy toggle (Authenticated)
 - `POST /api/auth/logout` — Clear session cookie (Public)
 - `POST /api/auth/dev-login` — Local dev sign-in (only registered when `ENV=development` and `AUTH_PROVIDER=dev`)
 
@@ -252,12 +253,33 @@ Open `http://localhost:5173` in your browser (API docs at `http://localhost:8000
 | `MAX_UPLOAD_SIZE_BYTES` | `5242880` | Max upload size (5 MB) |
 | `S3_BUCKET_NAME` | `""` | AWS S3 bucket name (prod) |
 | `S3_REGION` | `""` | AWS S3 region (prod) |
+| `GOOGLE_PLACES_SERVER_API_KEY` | `""` | Optional server-side Google Places key (never exposed to frontend or stored in DB) |
 
 ### Frontend (`frontend/.env`)
 | Variable | Default / Example | Description |
 | --- | --- | --- |
 | `VITE_API_BASE_URL` | `http://localhost:8000` | FastAPI backend base URL |
 | `VITE_AUTH_MODE` | `dev` | `dev` or `cognito` |
+| `VITE_GOOGLE_PLACES_API_KEY` | `""` | Google Places API (New) browser key (restrict by HTTP referrer & Places API (New)) |
+| `VITE_LOCATION_PROVIDER_MODE` | `mock` | `google` (live Google Places API) or `mock` (built-in local dataset without an API key) |
+
+---
+
+## Location Search & Selection (Google Places API New)
+
+SantaSync includes a reusable **Location Search and Selection** feature powered by **Google Places API (New) Autocomplete** (`places:autocomplete`) and **Place Details** (`places/{placeId}`), implemented in `frontend/src/lib/location.ts` and `frontend/src/components/ui/LocationSelector.tsx`:
+
+- **Where it is used**:
+  - **Secret Santa Event Creation (`CreateEventPage.tsx`)**: Optional exchange location (city, locality, or venue) displayed on `EventDashboardPage.tsx`, `InvitePreviewPage.tsx`, and `UserDashboardPage.tsx`.
+  - **Participant Profile (`UserDashboardPage.tsx`)**: Optional city-only selector (`mode="city"`) with an opt-in `show_city_to_participants` toggle. Coordinates and street addresses are never stored or shared on user profiles.
+  - **Organization Registration (`UserDashboardPage.tsx` & `AdminDashboardPage.tsx`)**: Optional organization city/location stored on `organization_applications` and shown in the admin review queue.
+  - **Charitable Wish Creation & Browsing (`OrganizationDashboardPage.tsx` & `UserDashboardPage.tsx`)**: Address autocomplete (`mode="address"`) helps fill city/region metadata while preserving the required full `address` and optional `address_details` (house/flat number, landmark, postal code, recipient instructions).
+- **Session Tokens, Debouncing & Field Masking**: `LocationSelector` debounces input (`320ms`), cancels stale requests with `AbortController`, reuses one `crypto.randomUUID()` session token per search session, passes it to Place Details on selection, and requests only needed fields via `X-Goog-FieldMask`.
+- **Privacy & Security**:
+  - No automatic browser geolocation (`navigator.geolocation`) is requested.
+  - Full charitable delivery addresses (`address`, `address_details`) are omitted from `GET /api/wishes/available` (`PublicWishOut`, which only shows city/region `location_display`) and are returned only to the owning organization (`WishlistOut`) and the user who claimed the wish (`UserClaimedWishOut`).
+  - Restrict `VITE_GOOGLE_PLACES_API_KEY` in Google Cloud Console by **HTTP referrer** (e.g. `http://localhost:5173/*`, production domain) and **API restrictions** (`Places API (New)` only).
+- **Running Locally Without a Google API Key**: Set `VITE_LOCATION_PROVIDER_MODE=mock` in `frontend/.env` (the default in `frontend/.env.example`) and leave `VITE_GOOGLE_PLACES_API_KEY` blank to use the built-in local city/venue dataset.
 
 ---
 
@@ -286,6 +308,11 @@ Backend tests are located in `backend/tests/`:
 - `backend/tests/test_wish_fulfilment.py` — Tests wish lifecycle, 100-wish limit, ownership authorization, concurrent/duplicate claim prevention (`409 Conflict`), not-received reset, and receipt confirmation.
 - `backend/tests/test_late_dropout.py` — Tests pre-draw participant removal, organizer/self-removal/post-draw authorization, restriction cleanup, matching exclusion, `< 3` participant draw guard, and concurrent removal vs draw locking.
 - `backend/tests/test_late_arrival.py` — Tests late-joining toggle authorization, preserving original deadline, post-deadline join rules, `joined_late` tracking, post-draw blocks, matching inclusion with restrictions, and concurrent join vs draw locking.
+- `backend/tests/test_location_features.py` — Tests structured location validation, optional event location, participant city privacy controls, organization registration location, charitable delivery address preservation, and private delivery address authorization.
+
+Frontend tests are located in `frontend/src/`:
+- `frontend/src/lib/__tests__/location.test.ts` — Tests Google Places API (New) field extraction, session tokens, field masks, and API failure handling with mocked `fetch`.
+- `frontend/src/components/ui/__tests__/LocationSelector.test.tsx` — Tests debounced search, suggestion selection, clearing, empty states, and API error states.
 
 Run the backend test suite (with PostgreSQL running and migrations applied):
 ```powershell

@@ -14,6 +14,14 @@ class WishlistOut(BaseModel):
     description: str | None
     approximate_price: Decimal
     address: str
+    address_details: str | None = None
+    location_place_id: str | None = None
+    location_formatted: str | None = None
+    city: str | None = None
+    state: str | None = None
+    country: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
     image_path: str | None
     status: str
     claimed_by_user_id: uuid.UUID | None = None
@@ -36,7 +44,10 @@ class PublicWishOut(BaseModel):
     title: str
     description: str | None
     approximate_price: Decimal
-    address: str
+    city: str | None = None
+    state: str | None = None
+    country: str | None = None
+    location_display: str | None = None
     image_path: str | None
     status: str
     created_at: datetime
@@ -71,6 +82,11 @@ class UserClaimedWishOut(BaseModel):
     description: str | None
     approximate_price: Decimal
     address: str
+    address_details: str | None = None
+    location_formatted: str | None = None
+    city: str | None = None
+    state: str | None = None
+    country: str | None = None
     image_path: str | None
     status: str
     expected_delivery_date: date | None

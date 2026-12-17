@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import DashboardLayout from '../components/layout/DashboardLayout'
-import { API_BASE_URL, api, ApiError, type WishStatus, type Wishlist } from '../lib/api'
+import LocationSelector from '../components/ui/LocationSelector'
+import { API_BASE_URL, api, ApiError, type LocationData, type WishStatus, type Wishlist } from '../lib/api'
 import { formatCurrency, formatDate } from '../lib/format'
 
 const MAX_WISHES = 100
@@ -16,6 +17,8 @@ export default function OrganizationDashboardPage() {
   const [description, setDescription] = useState('')
   const [approximatePrice, setApproximatePrice] = useState('1000')
   const [address, setAddress] = useState('')
+  const [addressDetails, setAddressDetails] = useState('')
+  const [wishLocation, setWishLocation] = useState<LocationData | null>(null)
   const [imageFile, setImageFile] = useState<File | null>(null)
   const [fileInputKey, setFileInputKey] = useState(0)
 
@@ -33,6 +36,8 @@ export default function OrganizationDashboardPage() {
   const [editDesc, setEditDesc] = useState('')
   const [editPrice, setEditPrice] = useState('')
   const [editAddress, setEditAddress] = useState('')
+  const [editAddressDetails, setEditAddressDetails] = useState('')
+  const [editLocation, setEditLocation] = useState<LocationData | null>(null)
   const [editImage, setEditImage] = useState<File | null>(null)
   const [savingEdit, setSavingEdit] = useState(false)
 
@@ -84,6 +89,18 @@ export default function OrganizationDashboardPage() {
       }
       formData.append('approximate_price', String(priceNum))
       formData.append('address', address.trim())
+      if (addressDetails.trim()) {
+        formData.append('address_details', addressDetails.trim())
+      }
+      if (wishLocation) {
+        if (wishLocation.place_id) formData.append('location_place_id', wishLocation.place_id)
+        if (wishLocation.formatted_address) formData.append('location_formatted', wishLocation.formatted_address)
+        if (wishLocation.city) formData.append('location_city', wishLocation.city)
+        if (wishLocation.state) formData.append('location_state', wishLocation.state)
+        if (wishLocation.country) formData.append('location_country', wishLocation.country)
+        if (wishLocation.latitude != null) formData.append('location_latitude', String(wishLocation.latitude))
+        if (wishLocation.longitude != null) formData.append('location_longitude', String(wishLocation.longitude))
+      }
       if (imageFile) {
         formData.append('image', imageFile)
       }
@@ -94,6 +111,8 @@ export default function OrganizationDashboardPage() {
       setDescription('')
       setApproximatePrice('1000')
       setAddress('')
+      setAddressDetails('')
+      setWishLocation(null)
       setImageFile(null)
       setFileInputKey((k) => k + 1)
       await loadWishlists()
@@ -110,6 +129,20 @@ export default function OrganizationDashboardPage() {
     setEditDesc(wish.description ?? '')
     setEditPrice(String(wish.approximate_price))
     setEditAddress(wish.address)
+    setEditAddressDetails(wish.address_details ?? '')
+    if (wish.location_place_id || wish.location_formatted || wish.city) {
+      setEditLocation({
+        place_id: wish.location_place_id ?? null,
+        formatted_address: wish.location_formatted ?? null,
+        city: wish.city ?? null,
+        state: wish.state ?? null,
+        country: wish.country ?? null,
+        latitude: wish.latitude ?? null,
+        longitude: wish.longitude ?? null,
+      })
+    } else {
+      setEditLocation(null)
+    }
     setEditImage(null)
     setErrorMsg(null)
     setSuccessMsg(null)
@@ -131,6 +164,18 @@ export default function OrganizationDashboardPage() {
       formData.append('description', editDesc.trim())
       formData.append('approximate_price', String(priceNum))
       formData.append('address', editAddress.trim())
+      formData.append('address_details', editAddressDetails.trim())
+      if (editLocation) {
+        if (editLocation.place_id) formData.append('location_place_id', editLocation.place_id)
+        if (editLocation.formatted_address) formData.append('location_formatted', editLocation.formatted_address)
+        if (editLocation.city) formData.append('location_city', editLocation.city)
+        if (editLocation.state) formData.append('location_state', editLocation.state)
+        if (editLocation.country) formData.append('location_country', editLocation.country)
+        if (editLocation.latitude != null) formData.append('location_latitude', String(editLocation.latitude))
+        if (editLocation.longitude != null) formData.append('location_longitude', String(editLocation.longitude))
+      } else {
+        formData.append('clear_location', 'true')
+      }
       if (editImage) {
         formData.append('image', editImage)
       }
@@ -273,9 +318,24 @@ export default function OrganizationDashboardPage() {
                 />
               </div>
 
+              <LocationSelector
+                id="wishlist-location-search"
+                label="Search Delivery Area / Address"
+                mode="address"
+                value={wishLocation}
+                onChange={(loc) => {
+                  setWishLocation(loc)
+                  if (loc?.formatted_address && (!address.trim() || address === wishLocation?.formatted_address)) {
+                    setAddress(loc.formatted_address)
+                  }
+                }}
+                placeholder="Search street, landmark, or area..."
+                helperText="Select a place to auto-fill the city and base address, then refine the full delivery address below."
+              />
+
               <div>
                 <label htmlFor="wishlist-address" className="block font-display text-sm font-bold text-cocoa">
-                  Delivery Address <span className="text-xmasred">*</span>
+                  Full Delivery Address <span className="text-xmasred">*</span>
                 </label>
                 <input
                   id="wishlist-address"
@@ -285,7 +345,23 @@ export default function OrganizationDashboardPage() {
                   maxLength={500}
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  placeholder="Street address, city, and postal code for delivery"
+                  placeholder="Building / street address, city, and postal code for delivery"
+                  className="mt-1 w-full rounded-xl border border-cocoa/20 bg-white px-3.5 py-2.5 text-base text-cocoa focus:border-xmasred focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="wishlist-address-details" className="block font-display text-sm font-bold text-cocoa">
+                  House / Flat No., Landmark & Recipient Instructions{' '}
+                  <span className="font-hand font-normal text-cocoa/70">(optional)</span>
+                </label>
+                <input
+                  id="wishlist-address-details"
+                  type="text"
+                  maxLength={500}
+                  value={addressDetails}
+                  onChange={(e) => setAddressDetails(e.target.value)}
+                  placeholder="e.g. Gate 2, Near Central Park, PIN 560038, Drop at reception"
                   className="mt-1 w-full rounded-xl border border-cocoa/20 bg-white px-3.5 py-2.5 text-base text-cocoa focus:border-xmasred focus:outline-none"
                 />
               </div>
@@ -416,12 +492,32 @@ export default function OrganizationDashboardPage() {
                       className="w-full rounded-xl border border-cocoa/20 bg-white px-3 py-2 text-sm text-cocoa"
                       placeholder="Description (optional)"
                     />
+                    <LocationSelector
+                      id={`edit-location-${item.id}`}
+                      label="Search Delivery Area / Address"
+                      mode="address"
+                      value={editLocation}
+                      onChange={(loc) => {
+                        setEditLocation(loc)
+                        if (loc?.formatted_address && (!editAddress.trim() || editAddress === editLocation?.formatted_address)) {
+                          setEditAddress(loc.formatted_address)
+                        }
+                      }}
+                      placeholder="Search street, landmark, or area..."
+                    />
                     <input
                       type="text"
                       value={editAddress}
                       onChange={(e) => setEditAddress(e.target.value)}
                       className="w-full rounded-xl border border-cocoa/20 bg-white px-3 py-2 text-sm text-cocoa"
-                      placeholder="Delivery address"
+                      placeholder="Full delivery address"
+                    />
+                    <input
+                      type="text"
+                      value={editAddressDetails}
+                      onChange={(e) => setEditAddressDetails(e.target.value)}
+                      className="w-full rounded-xl border border-cocoa/20 bg-white px-3 py-2 text-sm text-cocoa"
+                      placeholder="House/flat no., landmark, postal code, instructions (optional)"
                     />
                     <input
                       type="file"
@@ -475,6 +571,17 @@ export default function OrganizationDashboardPage() {
                       <p className="mt-2 text-xs text-cocoa/75">
                         <strong>Delivery Address:</strong> {item.address}
                       </p>
+                      {item.address_details && (
+                        <p className="mt-1 text-xs text-cocoa/70">
+                          <strong>Address Details:</strong> {item.address_details}
+                        </p>
+                      )}
+                      {(item.city || item.state || item.country) && (
+                        <p className="mt-1 text-xs text-cocoa/70">
+                          <strong>City / Region:</strong>{' '}
+                          {[item.city, item.state, item.country].filter(Boolean).join(', ')}
+                        </p>
+                      )}
 
                       {item.status === 'claimed' && (
                         <div className="mt-3 rounded-2xl border border-gold/60 bg-white/80 p-3 text-xs text-cocoa">

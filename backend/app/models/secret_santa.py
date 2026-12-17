@@ -8,6 +8,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Numeric,
     String,
@@ -59,6 +60,13 @@ class SecretSantaEvent(Base):
     currency: Mapped[str] = mapped_column(String(10), nullable=False, default="INR")
     exchange_date: Mapped[date] = mapped_column(Date, nullable=False)
     joining_deadline: Mapped[date] = mapped_column(Date, nullable=False)
+    location_place_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    location_formatted: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    location_city: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    location_state: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    location_country: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    location_latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    location_longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     invite_code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False, index=True)
     late_joining_enabled: Mapped[bool] = mapped_column(
         Boolean,

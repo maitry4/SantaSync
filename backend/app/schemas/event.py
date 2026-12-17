@@ -4,6 +4,8 @@ import uuid
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.schemas.location import LocationData
+
 
 def _validate_optional_http_url(value: str | None) -> str | None:
     if value is None:
@@ -23,6 +25,7 @@ class EventCreateRequest(BaseModel):
     currency: str = Field(default="INR", min_length=3, max_length=10)
     exchange_date: date
     joining_deadline: date
+    location: LocationData | None = None
 
     @field_validator("name")
     @classmethod
@@ -70,6 +73,7 @@ class EventSummaryOut(BaseModel):
     currency: str
     exchange_date: date
     joining_deadline: date
+    location: LocationData | None = None
     invite_code: str
     late_joining_enabled: bool = False
     status: str
@@ -87,6 +91,7 @@ class EventInvitePreviewOut(BaseModel):
     currency: str
     exchange_date: date
     joining_deadline: date
+    location: LocationData | None = None
     invite_code: str
     late_joining_enabled: bool = False
     status: str
@@ -110,6 +115,7 @@ class EventParticipantOut(BaseModel):
     id: uuid.UUID
     user_id: uuid.UUID
     name: str
+    city: str | None = None
     is_host: bool
     joined_late: bool = False
     joined_at: datetime
@@ -208,6 +214,7 @@ class MyAssignmentOut(BaseModel):
     exchange_date: date
     recipient_user_id: uuid.UUID
     recipient_name: str
+    recipient_city: str | None = None
     recipient_wishlist: list[WishlistItemOut]
 
 

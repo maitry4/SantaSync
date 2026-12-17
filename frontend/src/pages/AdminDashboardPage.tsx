@@ -137,6 +137,12 @@ export default function AdminDashboardPage() {
                   Applicant: <strong>{app.applicant_name}</strong> ({app.applicant_email})
                 </p>
 
+                {(app.location_formatted || app.city) && (
+                  <p className="text-sm text-cocoa/80">
+                    Location: <strong>{app.location_formatted || [app.city, app.state, app.country].filter(Boolean).join(', ')}</strong>
+                  </p>
+                )}
+
                 {app.description && <p className="text-base text-cocoa/90">{app.description}</p>}
 
                 <p className="text-xs text-cocoa/65">

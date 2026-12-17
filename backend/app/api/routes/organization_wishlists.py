@@ -2,6 +2,7 @@ from decimal import Decimal
 import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_role
@@ -9,6 +10,7 @@ from app.core.config import Settings, get_settings
 from app.db.session import get_db
 from app.models.user import User, UserRole
 from app.models.wishlist import WishStatus
+from app.schemas.location import LocationData
 from app.schemas.wishlist import WishlistOut
 from app.services.storage_service import get_storage_backend
 from app.services.wishlist_service import (
@@ -23,12 +25,59 @@ from app.services.wishlist_service import (
 router = APIRouter(prefix="/organization", tags=["organization"])
 
 
+def _parse_optional_location(
+    location_place_id: str | None,
+    location_formatted: str | None,
+    location_city: str | None,
+    location_state: str | None,
+    location_country: str | None,
+    location_latitude: float | None,
+    location_longitude: float | None,
+) -> LocationData | None:
+    if not any(
+        val is not None and (not isinstance(val, str) or val.strip() != "")
+        for val in (
+            location_place_id,
+            location_formatted,
+            location_city,
+            location_state,
+            location_country,
+            location_latitude,
+            location_longitude,
+        )
+    ):
+        return None
+    try:
+        return LocationData(
+            place_id=location_place_id,
+            formatted_address=location_formatted,
+            city=location_city,
+            state=location_state,
+            country=location_country,
+            latitude=location_latitude,
+            longitude=location_longitude,
+        )
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=exc.errors()[0].get("msg", "Invalid location data."),
+        ) from exc
+
+
 @router.post("/wishlists", response_model=WishlistOut, status_code=status.HTTP_201_CREATED)
 async def submit_wishlist(
     title: str = Form(..., min_length=2, max_length=255),
     description: str | None = Form(default=None, max_length=2000),
     approximate_price: Decimal = Form(..., gt=0),
     address: str = Form(..., min_length=5, max_length=500),
+    address_details: str | None = Form(default=None, max_length=500),
+    location_place_id: str | None = Form(default=None, max_length=255),
+    location_formatted: str | None = Form(default=None, max_length=500),
+    location_city: str | None = Form(default=None, max_length=120),
+    location_state: str | None = Form(default=None, max_length=120),
+    location_country: str | None = Form(default=None, max_length=120),
+    location_latitude: float | None = Form(default=None),
+    location_longitude: float | None = Form(default=None),
     image: UploadFile | None = File(default=None),
     organization_user: User = Depends(require_role(UserRole.ORGANIZATION)),
     db: Session = Depends(get_db),
@@ -39,6 +88,16 @@ async def submit_wishlist(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Item name and delivery address cannot be blank.",
         )
+
+    location = _parse_optional_location(
+        location_place_id=location_place_id,
+        location_formatted=location_formatted,
+        location_city=location_city,
+        location_state=location_state,
+        location_country=location_country,
+        location_latitude=location_latitude,
+        location_longitude=location_longitude,
+    )
 
     image_path: str | None = None
     if image is not None and image.filename:
@@ -52,6 +111,8 @@ async def submit_wishlist(
         description=description,
         approximate_price=approximate_price,
         address=address,
+        address_details=address_details,
+        location=location,
         image_path=image_path,
     )
 
@@ -76,11 +137,29 @@ async def edit_organization_wish(
     description: str | None = Form(default=None, max_length=2000),
     approximate_price: Decimal | None = Form(default=None, gt=0),
     address: str | None = Form(default=None, min_length=5, max_length=500),
+    address_details: str | None = Form(default=None, max_length=500),
+    location_place_id: str | None = Form(default=None, max_length=255),
+    location_formatted: str | None = Form(default=None, max_length=500),
+    location_city: str | None = Form(default=None, max_length=120),
+    location_state: str | None = Form(default=None, max_length=120),
+    location_country: str | None = Form(default=None, max_length=120),
+    location_latitude: float | None = Form(default=None),
+    location_longitude: float | None = Form(default=None),
+    clear_location: bool = Form(default=False),
     image: UploadFile | None = File(default=None),
     organization_user: User = Depends(require_role(UserRole.ORGANIZATION)),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> WishlistOut:
+    location = _parse_optional_location(
+        location_place_id=location_place_id,
+        location_formatted=location_formatted,
+        location_city=location_city,
+        location_state=location_state,
+        location_country=location_country,
+        location_latitude=location_latitude,
+        location_longitude=location_longitude,
+    )
     image_path: str | None = None
     if image is not None and image.filename:
         storage = get_storage_backend(settings)
@@ -95,6 +174,10 @@ async def edit_organization_wish(
         description_provided=description is not None,
         approximate_price=approximate_price,
         address=address,
+        address_details=address_details,
+        address_details_provided=address_details is not None,
+        location=location,
+        location_provided=clear_location or location is not None,
         image_path=image_path,
     )
 

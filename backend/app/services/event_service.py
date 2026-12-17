@@ -30,6 +30,7 @@ from app.schemas.event import (
     WishlistItemOut,
     WishlistItemUpdateRequest,
 )
+from app.schemas.location import LocationData
 from app.services.matching_engine import MatchingError, generate_secret_santa_assignments
 
 _INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -74,6 +75,28 @@ def _get_participant_or_403(db: Session, event_id: uuid.UUID, user_id: uuid.UUID
     return participant
 
 
+def _event_location_out(event: SecretSantaEvent, include_coords: bool = True) -> LocationData | None:
+    if not any(
+        [
+            event.location_place_id,
+            event.location_formatted,
+            event.location_city,
+            event.location_state,
+            event.location_country,
+        ]
+    ):
+        return None
+    return LocationData(
+        place_id=event.location_place_id if include_coords else None,
+        formatted_address=event.location_formatted,
+        city=event.location_city,
+        state=event.location_state,
+        country=event.location_country,
+        latitude=event.location_latitude if include_coords else None,
+        longitude=event.location_longitude if include_coords else None,
+    )
+
+
 def _to_event_summary(db: Session, event: SecretSantaEvent, current_user_id: uuid.UUID) -> EventSummaryOut:
     participant_count = (
         db.scalar(
@@ -94,6 +117,7 @@ def _to_event_summary(db: Session, event: SecretSantaEvent, current_user_id: uui
         currency=event.currency,
         exchange_date=event.exchange_date,
         joining_deadline=event.joining_deadline,
+        location=_event_location_out(event, include_coords=True),
         invite_code=event.invite_code,
         late_joining_enabled=event.late_joining_enabled,
         status=event.status,
@@ -106,6 +130,7 @@ def _to_event_summary(db: Session, event: SecretSantaEvent, current_user_id: uui
 
 def create_event(db: Session, host_user: User, payload: EventCreateRequest) -> EventSummaryOut:
     invite_code = _generate_unique_invite_code(db)
+    loc = payload.location
     event = SecretSantaEvent(
         host_user_id=host_user.id,
         name=payload.name,
@@ -114,6 +139,13 @@ def create_event(db: Session, host_user: User, payload: EventCreateRequest) -> E
         currency=payload.currency,
         exchange_date=payload.exchange_date,
         joining_deadline=payload.joining_deadline,
+        location_place_id=loc.place_id if loc else None,
+        location_formatted=loc.formatted_address if loc else None,
+        location_city=loc.city if loc else None,
+        location_state=loc.state if loc else None,
+        location_country=loc.country if loc else None,
+        location_latitude=loc.latitude if loc else None,
+        location_longitude=loc.longitude if loc else None,
         invite_code=invite_code,
         status=EventStatus.OPEN.value,
     )
@@ -221,6 +253,7 @@ def get_invite_preview(
         currency=event.currency,
         exchange_date=event.exchange_date,
         joining_deadline=event.joining_deadline,
+        location=_event_location_out(event, include_coords=False),
         invite_code=event.invite_code,
         late_joining_enabled=event.late_joining_enabled,
         status=event.status,
@@ -359,6 +392,7 @@ def list_event_participants(
             id=p.id,
             user_id=p.user_id,
             name=p.user.name,
+            city=p.user.city if p.user.show_city_to_participants else None,
             is_host=p.user_id == event.host_user_id,
             joined_late=p.joined_late,
             joined_at=p.joined_at,
@@ -847,5 +881,10 @@ def get_my_assignment(db: Session, event_id: uuid.UUID, user_id: uuid.UUID) -> M
         exchange_date=event.exchange_date,
         recipient_user_id=recipient_participant.user_id,
         recipient_name=recipient_participant.user.name,
+        recipient_city=(
+            recipient_participant.user.city
+            if recipient_participant.user.show_city_to_participants
+            else None
+        ),
         recipient_wishlist=[WishlistItemOut.model_validate(item) for item in wishlist_items],
     )
