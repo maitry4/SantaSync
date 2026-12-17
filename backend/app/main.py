@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api.routes import admin, auth, organization_wishlists, organizations
+from app.api.routes import admin, auth, events, organization_wishlists, organizations
 from app.core.config import get_settings
 
 settings = get_settings()
@@ -28,6 +28,7 @@ app.include_router(auth.router, prefix="/api")
 app.include_router(organizations.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
 app.include_router(organization_wishlists.router, prefix="/api")
+app.include_router(events.router, prefix="/api")
 
 if settings.STORAGE_BACKEND == "local":
     upload_path = Path(settings.LOCAL_UPLOAD_DIR)

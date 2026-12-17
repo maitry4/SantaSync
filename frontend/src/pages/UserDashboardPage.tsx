@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import DashboardLayout from '../components/layout/DashboardLayout'
 import { useAuth } from '../context/AuthContext'
-import { api, ApiError } from '../lib/api'
+import { api, ApiError, type SecretSantaEvent } from '../lib/api'
 import { img } from '../lib/assets'
+import { formatCurrency, formatDate } from '../lib/format'
 
 const PRIMARY_OPTIONS = [
   {
@@ -34,6 +35,8 @@ export default function UserDashboardPage() {
   const navigate = useNavigate()
 
   const [selectedPlaceholder, setSelectedPlaceholder] = useState<string | null>(null)
+  const [events, setEvents] = useState<SecretSantaEvent[]>([])
+  const [eventsLoading, setEventsLoading] = useState(true)
   const [orgName, setOrgName] = useState('')
   const [orgDescription, setOrgDescription] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -45,6 +48,37 @@ export default function UserDashboardPage() {
       navigate('/organization/dashboard', { replace: true })
     }
   }, [user, application, navigate])
+
+  useEffect(() => {
+    let active = true
+    async function loadEvents() {
+      setEventsLoading(true)
+      try {
+        const list = await api.getMyEvents()
+        if (active) setEvents(list)
+      } catch {
+        // Keep dashboard usable even if events list fails
+      } finally {
+        if (active) setEventsLoading(false)
+      }
+    }
+    void loadEvents()
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const handleOptionClick = (id: 'host' | 'join' | 'fulfil', title: string) => {
+    if (id === 'host') {
+      navigate('/events/new')
+      return
+    }
+    if (id === 'join') {
+      navigate('/events/join')
+      return
+    }
+    setSelectedPlaceholder(title)
+  }
 
   const handleApply = async (e: FormEvent) => {
     e.preventDefault()
@@ -80,7 +114,7 @@ export default function UserDashboardPage() {
             <button
               key={option.id}
               type="button"
-              onClick={() => setSelectedPlaceholder(option.title)}
+              onClick={() => handleOptionClick(option.id, option.title)}
               className="group flex flex-col items-center rounded-3xl bg-cream p-6 text-center shadow-md transition-transform hover:-translate-y-1 focus-visible:outline-xmasred"
               style={{ boxShadow: '0 8px 18px rgba(90, 50, 30, 0.14)' }}
             >
@@ -113,6 +147,77 @@ export default function UserDashboardPage() {
             >
               Dismiss
             </button>
+          </div>
+        )}
+      </section>
+
+      {/* My Secret Santa Events */}
+      <section
+        aria-labelledby="my-events-heading"
+        className="mt-10 rounded-3xl bg-cream p-6 shadow-md md:p-8"
+        style={{ boxShadow: '0 8px 18px rgba(90, 50, 30, 0.14)' }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 id="my-events-heading" className="font-display text-2xl font-bold text-cocoa">
+              My Secret Santa Events
+            </h2>
+            <p className="mt-1 text-base text-cocoa/80">
+              Events you’ve hosted or joined with friends.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              to="/events/new"
+              className="rounded-full bg-xmasred px-4 py-1.5 font-display text-xs font-bold text-cream hover:bg-xmasdeep"
+            >
+              + Host Event
+            </Link>
+            <Link
+              to="/events/join"
+              className="rounded-full border border-cocoa/20 bg-white px-4 py-1.5 font-display text-xs font-bold text-cocoa hover:border-xmasred hover:text-xmasred"
+            >
+              Join with Code
+            </Link>
+          </div>
+        </div>
+
+        {eventsLoading ? (
+          <p className="mt-5 text-sm text-cocoa/75">Loading your events...</p>
+        ) : events.length === 0 ? (
+          <div className="mt-5 rounded-2xl border border-cocoa/10 bg-parchment/60 p-5 text-center">
+            <p className="text-base text-cocoa/80">
+              You haven’t joined or hosted any Secret Santa events yet.
+            </p>
+          </div>
+        ) : (
+          <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
+            {events.map((ev) => (
+              <Link
+                key={ev.id}
+                to={`/events/${ev.id}`}
+                className="flex flex-col justify-between rounded-2xl border border-cocoa/10 bg-white/85 p-5 transition-transform hover:-translate-y-0.5 hover:border-xmasred/40"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="rounded-full bg-gold/25 px-2.5 py-0.5 font-display text-xs font-bold uppercase text-cocoa">
+                      {ev.status}
+                    </span>
+                    <span className="font-display text-xs font-bold text-xmasred">
+                      {ev.is_host ? 'Host' : 'Participant'}
+                    </span>
+                  </div>
+                  <h3 className="mt-2 font-display text-lg font-bold text-cocoa">{ev.name}</h3>
+                  <p className="mt-1 text-sm text-cocoa/75">
+                    Budget: {formatCurrency(ev.budget, ev.currency)} · Exchange: {formatDate(ev.exchange_date)}
+                  </p>
+                </div>
+                <div className="mt-4 flex items-center justify-between text-xs font-bold text-cocoa/70">
+                  <span>{ev.participant_count} participants</span>
+                  <span className="font-display text-xmasred">Open Event →</span>
+                </div>
+              </Link>
+            ))}
           </div>
         )}
       </section>

@@ -45,6 +45,88 @@ export interface Wishlist {
   updated_at: string
 }
 
+export type EventStatus = 'open' | 'drawn' | 'completed'
+
+export interface SecretSantaEvent {
+  id: string
+  host_user_id: string
+  host_name: string
+  name: string
+  description: string | null
+  budget: number | string
+  currency: string
+  exchange_date: string
+  joining_deadline: string
+  invite_code: string
+  status: EventStatus
+  participant_count: number
+  is_host: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface EventInvitePreview {
+  id: string
+  name: string
+  description: string | null
+  budget: number | string
+  currency: string
+  exchange_date: string
+  joining_deadline: string
+  invite_code: string
+  status: EventStatus
+  host_name: string
+  participant_count: number
+  already_joined: boolean
+  can_join: boolean
+  join_blocked_reason: string | null
+}
+
+export interface EventParticipant {
+  id: string
+  user_id: string
+  name: string
+  is_host: boolean
+  joined_at: string
+}
+
+export interface ParticipantWishlistItem {
+  id: string
+  event_id: string
+  participant_id: string
+  item_name: string
+  description: string | null
+  product_url: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface PairingRestriction {
+  id: string
+  event_id: string
+  restricted_user_id: string
+  restricted_user_name: string
+  created_at: string
+}
+
+export interface MyAssignment {
+  event_id: string
+  event_name: string
+  budget: number | string
+  currency: string
+  exchange_date: string
+  recipient_user_id: string
+  recipient_name: string
+  recipient_wishlist: ParticipantWishlistItem[]
+}
+
+export interface DrawResponse {
+  event_id: string
+  status: EventStatus
+  participant_count: number
+  message: string
+}
+
 export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '') || 'http://localhost:8000'
 
@@ -137,4 +219,87 @@ export const api = {
       method: 'POST',
       body: formData,
     }),
+
+  createEvent: (payload: {
+    name: string
+    description?: string
+    budget: number
+    currency: string
+    exchange_date: string
+    joining_deadline: string
+  }) =>
+    request<SecretSantaEvent>('/api/events', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getMyEvents: () => request<SecretSantaEvent[]>('/api/events'),
+
+  getEvent: (eventId: string) => request<SecretSantaEvent>(`/api/events/${eventId}`),
+
+  getInvitePreview: (inviteCode: string) =>
+    request<EventInvitePreview>(`/api/events/invite/${encodeURIComponent(inviteCode)}`),
+
+  joinEvent: (inviteCode: string) =>
+    request<SecretSantaEvent>('/api/events/join', {
+      method: 'POST',
+      body: JSON.stringify({ invite_code: inviteCode }),
+    }),
+
+  leaveEvent: (eventId: string) =>
+    request<void>(`/api/events/${eventId}/leave`, {
+      method: 'POST',
+    }),
+
+  getEventParticipants: (eventId: string) =>
+    request<EventParticipant[]>(`/api/events/${eventId}/participants`),
+
+  getMyWishlist: (eventId: string) =>
+    request<ParticipantWishlistItem[]>(`/api/events/${eventId}/wishlist`),
+
+  addWishlistItem: (
+    eventId: string,
+    payload: { item_name: string; description?: string; product_url?: string },
+  ) =>
+    request<ParticipantWishlistItem>(`/api/events/${eventId}/wishlist`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateWishlistItem: (
+    eventId: string,
+    itemId: string,
+    payload: { item_name?: string; description?: string | null; product_url?: string | null },
+  ) =>
+    request<ParticipantWishlistItem>(`/api/events/${eventId}/wishlist/${itemId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteWishlistItem: (eventId: string, itemId: string) =>
+    request<void>(`/api/events/${eventId}/wishlist/${itemId}`, {
+      method: 'DELETE',
+    }),
+
+  getMyRestrictions: (eventId: string) =>
+    request<PairingRestriction[]>(`/api/events/${eventId}/restrictions`),
+
+  addRestriction: (eventId: string, restrictedUserId: string) =>
+    request<PairingRestriction>(`/api/events/${eventId}/restrictions`, {
+      method: 'POST',
+      body: JSON.stringify({ restricted_user_id: restrictedUserId }),
+    }),
+
+  deleteRestriction: (eventId: string, restrictionId: string) =>
+    request<void>(`/api/events/${eventId}/restrictions/${restrictionId}`, {
+      method: 'DELETE',
+    }),
+
+  startDraw: (eventId: string) =>
+    request<DrawResponse>(`/api/events/${eventId}/draw`, {
+      method: 'POST',
+    }),
+
+  getMyAssignment: (eventId: string) =>
+    request<MyAssignment>(`/api/events/${eventId}/my-assignment`),
 }

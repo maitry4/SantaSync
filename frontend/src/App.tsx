@@ -2,6 +2,10 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import ProtectedRoute from './components/auth/ProtectedRoute'
 import { AuthProvider } from './context/AuthContext'
 import AdminDashboardPage from './pages/AdminDashboardPage'
+import CreateEventPage from './pages/CreateEventPage'
+import EventDashboardPage from './pages/EventDashboardPage'
+import InvitePreviewPage from './pages/InvitePreviewPage'
+import JoinEventPage from './pages/JoinEventPage'
 import LandingPage from './pages/LandingPage'
 import LoginPage from './pages/LoginPage'
 import OrganizationDashboardPage from './pages/OrganizationDashboardPage'
@@ -23,6 +27,35 @@ export default function App() {
               </ProtectedRoute>
             }
           />
+
+          <Route
+            path="/events/new"
+            element={
+              <ProtectedRoute allowedRoles={['user', 'organization', 'admin']}>
+                <CreateEventPage />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/events/join"
+            element={
+              <ProtectedRoute allowedRoles={['user', 'organization', 'admin']}>
+                <JoinEventPage />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/events/:eventId"
+            element={
+              <ProtectedRoute allowedRoles={['user', 'organization', 'admin']}>
+                <EventDashboardPage />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route path="/invite/:inviteCode" element={<InvitePreviewPage />} />
 
           <Route
             path="/organization/dashboard"

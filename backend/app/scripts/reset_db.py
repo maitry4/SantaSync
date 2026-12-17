@@ -12,9 +12,15 @@ def reset_database() -> None:
         raise RuntimeError("reset_db can only be run when ENV=development")
 
     with SessionLocal() as db:
-        db.execute(text("TRUNCATE TABLE wishlists, organization_applications, users RESTART IDENTITY CASCADE"))
+        db.execute(
+            text(
+                "TRUNCATE TABLE secret_santa_assignments, pairing_restrictions, "
+                "participant_wishlist_items, event_participants, secret_santa_events, "
+                "wishlists, organization_applications, users RESTART IDENTITY CASCADE"
+            )
+        )
         db.commit()
-    print("Truncated wishlists, organization_applications, and users.")
+    print("Truncated all application tables.")
     seed_admins()
 
 

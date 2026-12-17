@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
 import DashboardLayout from '../components/layout/DashboardLayout'
 import { LoadingScreen } from '../components/auth/ProtectedRoute'
 import { getDashboardPathForRole, useAuth } from '../context/AuthContext'
@@ -27,6 +27,8 @@ const DEV_PRESETS = [
 
 export default function LoginPage() {
   const { user, loading, sessionMessage, clearSessionMessage, loginWithDev } = useAuth()
+  const location = useLocation()
+  const fromPath = (location.state as { from?: string } | null)?.from
   const [showDevPicker, setShowDevPicker] = useState(false)
   const [name, setName] = useState('Alice Claus')
   const [email, setEmail] = useState('alice@example.com')
@@ -38,7 +40,11 @@ export default function LoginPage() {
   }
 
   if (user) {
-    return <Navigate to={getDashboardPathForRole(user.role)} replace />
+    const safeTarget =
+      fromPath && fromPath.startsWith('/') && !fromPath.startsWith('//')
+        ? fromPath
+        : getDashboardPathForRole(user.role)
+    return <Navigate to={safeTarget} replace />
   }
 
   const handleGoogleClick = () => {
