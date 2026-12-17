@@ -25,7 +25,7 @@ export default function ChoicesSection() {
             imageAlt="Three friends in cosy Christmas sweaters, one wearing a Santa hat"
             title="Host / Join Secret Santa with your friends."
             ctaLabel="Get Started"
-            href="#get-started"
+            href="/login"
             tilt={-1}
             variant="a"
           />
@@ -34,7 +34,7 @@ export default function ChoicesSection() {
             imageAlt="A teddy bear peeking over a wrapped present"
             title="Become an Orphan’s Secret Santa."
             ctaLabel="Give a Gift"
-            href="#give-a-gift"
+            href="/login"
             tilt={1}
             variant="b"
           />

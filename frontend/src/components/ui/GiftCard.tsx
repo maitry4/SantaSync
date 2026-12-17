@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom'
+
 interface GiftCardProps {
   image: string
   imageAlt: string
@@ -37,10 +39,10 @@ export default function GiftCard({ image, imageAlt, title, ctaLabel, href, tilt 
           <img src={image} alt={imageAlt} loading="lazy" className="max-h-full w-auto max-w-full object-contain" />
         </div>
         <h3 className="mt-5 max-w-[17rem] font-hand text-xl font-normal leading-snug text-cocoa md:text-2xl">{title}</h3>
-        <a href={href} className="pill-btn mt-auto">
+        <Link to={href} className="pill-btn mt-auto">
           {ctaLabel}
           <span aria-hidden="true">→</span>
-        </a>
+        </Link>
       </div>
     </article>
   )
