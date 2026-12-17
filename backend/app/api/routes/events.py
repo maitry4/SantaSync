@@ -13,6 +13,7 @@ from app.schemas.event import (
     EventCreateRequest,
     EventInvitePreviewOut,
     EventJoinRequest,
+    EventLateJoiningUpdateRequest,
     EventParticipantOut,
     EventSummaryOut,
     MyAssignmentOut,
@@ -95,6 +96,21 @@ def get_event(
     db: Session = Depends(get_db),
 ) -> EventSummaryOut:
     return event_service.get_event_details(db=db, event_id=event_id, user_id=current_user.id)
+
+
+@router.patch("/{event_id}/late-joining", response_model=EventSummaryOut)
+def set_late_joining(
+    event_id: uuid.UUID,
+    payload: EventLateJoiningUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> EventSummaryOut:
+    return event_service.update_late_joining(
+        db=db,
+        event_id=event_id,
+        enabled=payload.late_joining_enabled,
+        host_user=current_user,
+    )
 
 
 @router.get("/{event_id}/participants", response_model=list[EventParticipantOut])

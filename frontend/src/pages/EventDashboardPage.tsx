@@ -45,6 +45,7 @@ export default function EventDashboardPage() {
   // Remove participant confirmation state
   const [confirmRemoveTarget, setConfirmRemoveTarget] = useState<EventParticipant | null>(null)
   const [removingParticipant, setRemovingParticipant] = useState(false)
+  const [togglingLateJoining, setTogglingLateJoining] = useState(false)
 
   // Wishlist add/edit state
   const [itemName, setItemName] = useState('')
@@ -250,6 +251,26 @@ export default function EventDashboardPage() {
     }
   }
 
+  const handleToggleLateJoining = async () => {
+    if (!eventId || !event) return
+    setTogglingLateJoining(true)
+    setActionError(null)
+    setActionMsg(null)
+    try {
+      const updated = await api.updateLateJoining(eventId, !event.late_joining_enabled)
+      setEvent(updated)
+      setActionMsg(
+        updated.late_joining_enabled
+          ? 'Late joining is now enabled. Friends can join via the invite link even after the deadline.'
+          : 'Late joining is now disabled.',
+      )
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Unable to update late-joining settings.')
+    } finally {
+      setTogglingLateJoining(false)
+    }
+  }
+
   const restrictedUserIds = new Set(restrictions.map((r) => r.restricted_user_id))
   const availableForRestriction = participants.filter(
     (p) => p.user_id !== user?.id && !restrictedUserIds.has(p.user_id),
@@ -346,9 +367,13 @@ export default function EventDashboardPage() {
                   >
                     Start Secret Santa Draw
                   </button>
-                  {event.participant_count < 3 && (
+                  {event.participant_count < 3 ? (
                     <p className="text-xs text-cocoa/75">
                       Need at least 3 participants to start ({event.participant_count}/3 joined).
+                    </p>
+                  ) : (
+                    <p className="text-xs font-bold text-emerald-800">
+                      Ready for draw ({event.participant_count} active participants).
                     </p>
                   )}
                 </div>
@@ -433,6 +458,44 @@ export default function EventDashboardPage() {
                 <p className="mt-2 text-xs text-cocoa/75">
                   Invite Code: <span className="font-mono font-bold text-cocoa">{event.invite_code}</span>
                 </p>
+
+                {isOpen && (
+                  <div className="mt-4 flex flex-col justify-between gap-3 border-t border-cocoa/10 pt-4 sm:flex-row sm:items-center">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-display text-sm font-bold text-cocoa">Late Participant Arrival</span>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 font-display text-xs font-bold uppercase ${
+                            event.late_joining_enabled
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-cocoa/10 text-cocoa/75'
+                          }`}
+                        >
+                          {event.late_joining_enabled ? 'Enabled' : 'Disabled'}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-cocoa/75">
+                        Allow new participants to join via the invite link even after the original deadline (without changing the deadline).
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={togglingLateJoining}
+                      onClick={handleToggleLateJoining}
+                      className={`shrink-0 rounded-full px-4 py-2 font-display text-xs font-bold transition-colors disabled:opacity-60 ${
+                        event.late_joining_enabled
+                          ? 'border border-xmasred/40 bg-white text-xmasdeep hover:bg-xmasred hover:text-cream'
+                          : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                      }`}
+                    >
+                      {togglingLateJoining
+                        ? 'Updating...'
+                        : event.late_joining_enabled
+                          ? 'Disable Late Joining'
+                          : 'Enable Late Joining'}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </section>
@@ -811,6 +874,11 @@ export default function EventDashboardPage() {
                         {p.is_host && (
                           <span className="rounded-full bg-xmasred/15 px-2.5 py-0.5 font-display text-xs font-bold text-xmasred">
                             Host
+                          </span>
+                        )}
+                        {p.joined_late && (
+                          <span className="rounded-full bg-gold/30 px-2.5 py-0.5 font-display text-xs font-bold text-cocoa">
+                            Late Arrival
                           </span>
                         )}
                       </div>

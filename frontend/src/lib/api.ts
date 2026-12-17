@@ -97,6 +97,7 @@ export interface SecretSantaEvent {
   exchange_date: string
   joining_deadline: string
   invite_code: string
+  late_joining_enabled: boolean
   status: EventStatus
   participant_count: number
   is_host: boolean
@@ -113,6 +114,7 @@ export interface EventInvitePreview {
   exchange_date: string
   joining_deadline: string
   invite_code: string
+  late_joining_enabled: boolean
   status: EventStatus
   host_name: string
   participant_count: number
@@ -126,6 +128,7 @@ export interface EventParticipant {
   user_id: string
   name: string
   is_host: boolean
+  joined_late: boolean
   joined_at: string
 }
 
@@ -319,6 +322,12 @@ export const api = {
   getMyEvents: () => request<SecretSantaEvent[]>('/api/events'),
 
   getEvent: (eventId: string) => request<SecretSantaEvent>(`/api/events/${eventId}`),
+
+  updateLateJoining: (eventId: string, lateJoiningEnabled: boolean) =>
+    request<SecretSantaEvent>(`/api/events/${eventId}/late-joining`, {
+      method: 'PATCH',
+      body: JSON.stringify({ late_joining_enabled: lateJoiningEnabled }),
+    }),
 
   getInvitePreview: (inviteCode: string) =>
     request<EventInvitePreview>(`/api/events/invite/${encodeURIComponent(inviteCode)}`),

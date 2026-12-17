@@ -71,6 +71,7 @@ class EventSummaryOut(BaseModel):
     exchange_date: date
     joining_deadline: date
     invite_code: str
+    late_joining_enabled: bool = False
     status: str
     participant_count: int
     is_host: bool
@@ -87,6 +88,7 @@ class EventInvitePreviewOut(BaseModel):
     exchange_date: date
     joining_deadline: date
     invite_code: str
+    late_joining_enabled: bool = False
     status: str
     host_name: str
     participant_count: int
@@ -109,7 +111,12 @@ class EventParticipantOut(BaseModel):
     user_id: uuid.UUID
     name: str
     is_host: bool
+    joined_late: bool = False
     joined_at: datetime
+
+
+class EventLateJoiningUpdateRequest(BaseModel):
+    late_joining_enabled: bool
 
 
 class WishlistItemCreateRequest(BaseModel):

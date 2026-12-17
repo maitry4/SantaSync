@@ -125,6 +125,12 @@ export default function InvitePreviewPage() {
               {preview.participant_count === 1 ? 'participant has' : 'participants have'} joined so far.
             </p>
 
+            {preview.status === 'open' && preview.late_joining_enabled && preview.can_join && (
+              <div className="mt-3 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-900">
+                Late joining is enabled by the organizer — you can still join before the draw!
+              </div>
+            )}
+
             {error && (
               <div className="mt-4 rounded-2xl border border-xmasred/40 bg-xmasred/10 px-4 py-3 text-sm text-xmasdeep">
                 {error}

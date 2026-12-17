@@ -95,6 +95,7 @@ def _to_event_summary(db: Session, event: SecretSantaEvent, current_user_id: uui
         exchange_date=event.exchange_date,
         joining_deadline=event.joining_deadline,
         invite_code=event.invite_code,
+        late_joining_enabled=event.late_joining_enabled,
         status=event.status,
         participant_count=participant_count,
         is_host=event.host_user_id == current_user_id,
@@ -199,12 +200,18 @@ def get_invite_preview(
     elif was_removed:
         can_join = False
         blocked_reason = "You were removed from this event by the organizer."
+    elif event.status == EventStatus.DRAWN.value:
+        can_join = False
+        blocked_reason = "Registration is closed because the Secret Santa draw has already happened."
+    elif event.status == EventStatus.COMPLETED.value:
+        can_join = False
+        blocked_reason = "This Secret Santa event has already been completed."
     elif event.status != EventStatus.OPEN.value:
         can_join = False
-        blocked_reason = "This Secret Santa draw has already started and is closed to new participants."
-    elif date.today() > event.joining_deadline:
+        blocked_reason = "This Secret Santa event is closed to new participants."
+    elif date.today() > event.joining_deadline and not event.late_joining_enabled:
         can_join = False
-        blocked_reason = "The joining deadline for this event has passed."
+        blocked_reason = "The joining deadline for this event has passed and late joining is not enabled."
 
     return EventInvitePreviewOut(
         id=event.id,
@@ -215,6 +222,7 @@ def get_invite_preview(
         exchange_date=event.exchange_date,
         joining_deadline=event.joining_deadline,
         invite_code=event.invite_code,
+        late_joining_enabled=event.late_joining_enabled,
         status=event.status,
         host_name=event.host_user.name,
         participant_count=participant_count,
@@ -226,10 +234,11 @@ def get_invite_preview(
 
 def join_event_by_code(db: Session, user: User, invite_code: str) -> EventSummaryOut:
     normalized_code = invite_code.strip().upper()
+    # Lock the event row so concurrent joins and draw execution serialize cleanly
     event = db.scalar(
         select(SecretSantaEvent)
-        .options(joinedload(SecretSantaEvent.host_user))
         .where(SecretSantaEvent.invite_code == normalized_code)
+        .with_for_update()
     )
     if event is None:
         raise HTTPException(
@@ -254,19 +263,34 @@ def join_event_by_code(db: Session, user: User, invite_code: str) -> EventSummar
             detail="You are already a participant in this event.",
         )
 
+    if event.status == EventStatus.DRAWN.value:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Registration is closed because the Secret Santa draw has already happened.",
+        )
+    if event.status == EventStatus.COMPLETED.value:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This Secret Santa event has already been completed.",
+        )
     if event.status != EventStatus.OPEN.value:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Cannot join after the Secret Santa draw has started.",
+            detail="Cannot join this event because it is no longer open.",
         )
 
-    if date.today() > event.joining_deadline:
+    is_past_deadline = date.today() > event.joining_deadline
+    if is_past_deadline and not event.late_joining_enabled:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Cannot join because the joining deadline has passed.",
+            detail="Cannot join because the joining deadline has passed and late joining is disabled.",
         )
 
-    participant = EventParticipant(event_id=event.id, user_id=user.id)
+    participant = EventParticipant(
+        event_id=event.id,
+        user_id=user.id,
+        joined_late=is_past_deadline,
+    )
     db.add(participant)
     try:
         db.commit()
@@ -278,6 +302,38 @@ def join_event_by_code(db: Session, user: User, invite_code: str) -> EventSummar
         ) from exc
 
     return _to_event_summary(db, event, user.id)
+
+
+def update_late_joining(
+    db: Session,
+    event_id: uuid.UUID,
+    enabled: bool,
+    host_user: User,
+) -> EventSummaryOut:
+    event = db.scalar(
+        select(SecretSantaEvent)
+        .where(SecretSantaEvent.id == event_id)
+        .with_for_update()
+    )
+    if event is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Secret Santa event not found.")
+
+    if event.host_user_id != host_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the event organizer can change late-joining settings.",
+        )
+
+    if event.status != EventStatus.OPEN.value:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Late-joining settings cannot be changed after the Secret Santa draw has started.",
+        )
+
+    event.late_joining_enabled = enabled
+    db.commit()
+    db.refresh(event)
+    return _to_event_summary(db, event, host_user.id)
 
 
 def list_event_participants(
@@ -304,6 +360,7 @@ def list_event_participants(
             user_id=p.user_id,
             name=p.user.name,
             is_host=p.user_id == event.host_user_id,
+            joined_late=p.joined_late,
             joined_at=p.joined_at,
         )
         for p in participants

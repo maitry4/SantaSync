@@ -4,6 +4,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -59,6 +60,12 @@ class SecretSantaEvent(Base):
     exchange_date: Mapped[date] = mapped_column(Date, nullable=False)
     joining_deadline: Mapped[date] = mapped_column(Date, nullable=False)
     invite_code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False, index=True)
+    late_joining_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
     status: Mapped[str] = mapped_column(
         String(32),
         nullable=False,
@@ -107,6 +114,12 @@ class EventParticipant(Base):
         default=ParticipantStatus.ACTIVE.value,
         server_default="active",
         index=True,
+    )
+    joined_late: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
     )
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

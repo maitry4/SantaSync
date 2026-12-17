@@ -18,6 +18,7 @@ SantaSync is a festive gift-giving and charitable wish-fulfilment platform built
 - **Host Secret Santa**: Create events with name, optional description, positive gift budget, currency (default `INR`), joining deadline, and gift exchange date (`joining_deadline < exchange_date`). Automatically enrolls the host without duplication and generates a unique random invite code and shareable link (`/invite/:inviteCode`).
 - **Join Existing Events**: Preview event details via an invitation link or join manually with an invite code. Enforces joining deadlines, open event status, and duplicate-participation prevention.
 - **Late Participant Dropout (Pre-Draw)**: Event organizers can remove a participant before the draw starts—even after the joining deadline has passed—with a confirmation dialog. Removed participants are soft-marked (`status='removed'`), lose access to private event details, cannot rejoin, and are excluded (along with their wishlists and restrictions) from the matching engine. Organizers cannot remove themselves, and participants cannot be removed once the draw has happened or the event is completed.
+- **Late Participant Arrival (Pre-Draw)**: If a friend wants to join after the original joining deadline has passed (but before the draw), the organizer can explicitly toggle **Enable Late Joining** on the event dashboard without altering the original `joining_deadline`. Eligible friends can then join via the existing invite link or code, are marked with a **Late Arrival** badge (`joined_late=True`), can submit wishlists and pairing restrictions, and are included in the draw. Late joining is automatically blocked once the draw happens or the event is completed.
 - **Private Participant Wishlists**: Participants can add, edit, and delete multiple wishlist items (item name, optional description, optional product URL) while the event is `open`. Wishlists are visible only to the owner and their assigned Secret Santa giver.
 - **Pairing Restrictions**: Participants can exclude specific co-participants in the same event (e.g., partners or family members). Self-restrictions and post-draw edits are blocked.
 - **Constraint-Aware Matching Engine**: Uses randomized backtracking with Minimum Remaining Values (MRV) and forward checking to produce a valid derangement honoring all restrictions. Runs atomically inside a database transaction (`SELECT ... FOR UPDATE`), requires at least 3 participants, and returns a clear error without partial writes if restrictions make a draw impossible.
@@ -97,7 +98,8 @@ SantaSync/
 │   ├── tests/
 │   │   ├── test_matching_engine.py
 │   │   ├── test_wish_fulfilment.py
-│   │   └── test_late_dropout.py
+│   │   ├── test_late_dropout.py
+│   │   └── test_late_arrival.py
 │   ├── .env.example
 │   ├── alembic.ini
 │   └── requirements.txt
@@ -138,8 +140,8 @@ SantaSync/
 | `User` | `users` | Stores `cognito_sub`, `name`, `email`, `role` (`user`, `organization`, `admin`). |
 | `OrganizationApplication` | `organization_applications` | One-to-one with `User` (`user_id` unique); tracks `pending`, `approved`, `rejected`. |
 | `Wishlist` | `wishlists` | Organization wish items with `approximate_price`, `address`, `image_path`, `status` (`available`, `claimed`, `fulfilled`), `claimed_by_user_id`, `expected_delivery_date`, `expected_delivery_time`, `claimed_at`, `fulfilled_at`, `not_received_count`. |
-| `SecretSantaEvent` | `secret_santa_events` | Hosted by `host_user_id` (`users.id`); stores `budget`, `currency`, `exchange_date`, `joining_deadline`, unique `invite_code`, and `status` (`open`, `drawn`, `completed`). |
-| `EventParticipant` | `event_participants` | Unique `(event_id, user_id)` linking users to Secret Santa events; tracks `status` (`active`, `removed`) and `removed_at`. |
+| `SecretSantaEvent` | `secret_santa_events` | Hosted by `host_user_id` (`users.id`); stores `budget`, `currency`, `exchange_date`, `joining_deadline`, unique `invite_code`, `late_joining_enabled`, and `status` (`open`, `drawn`, `completed`). |
+| `EventParticipant` | `event_participants` | Unique `(event_id, user_id)` linking users to Secret Santa events; tracks `status` (`active`, `removed`), `joined_late`, and `removed_at`. |
 | `ParticipantWishlistItem` | `participant_wishlist_items` | Private wishlist items belonging to an `EventParticipant`. |
 | `PairingRestriction` | `pairing_restrictions` | Unique `(event_id, participant_id, restricted_user_id)` exclusion rules. |
 | `SecretSantaAssignment` | `secret_santa_assignments` | Private 1-to-1 giver/recipient mapping per event with unique giver, unique recipient, and no-self check constraint. |
@@ -180,6 +182,7 @@ SantaSync/
 - `GET /api/events/invite/{invite_code}` — Preview event by invite code (Public / Optional auth)
 - `POST /api/events/join` — Join event by invite code (Authenticated)
 - `GET /api/events/{event_id}` — Event details for participants (Member)
+- `PATCH /api/events/{event_id}/late-joining` — Enable or disable late joining before the draw (Host only, `open` event)
 - `GET /api/events/{event_id}/participants` — Participant list (Member)
 - `DELETE /api/events/{event_id}/participants/{participant_id}` — Soft-remove a participant before the draw (Host only, `open` event)
 - `POST /api/events/{event_id}/leave` — Leave an `open` event if not host (Member)
@@ -282,6 +285,7 @@ Backend tests are located in `backend/tests/`:
 - `backend/tests/test_matching_engine.py` — Tests 3, 4, and 10 participants, multiple restrictions, minimum participant checks, and impossible restriction combinations.
 - `backend/tests/test_wish_fulfilment.py` — Tests wish lifecycle, 100-wish limit, ownership authorization, concurrent/duplicate claim prevention (`409 Conflict`), not-received reset, and receipt confirmation.
 - `backend/tests/test_late_dropout.py` — Tests pre-draw participant removal, organizer/self-removal/post-draw authorization, restriction cleanup, matching exclusion, `< 3` participant draw guard, and concurrent removal vs draw locking.
+- `backend/tests/test_late_arrival.py` — Tests late-joining toggle authorization, preserving original deadline, post-deadline join rules, `joined_late` tracking, post-draw blocks, matching inclusion with restrictions, and concurrent join vs draw locking.
 
 Run the backend test suite (with PostgreSQL running and migrations applied):
 ```powershell
