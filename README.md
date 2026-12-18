@@ -1,178 +1,351 @@
-# SantaSync
+# 🎅 SantaSync
 
-> **Secret Santa, sorted — for friend groups across cities and charitable wishes that matter.**
+### Secret Santa, sorted. Memories made. Wishes fulfilled.
 
-SantaSync is a full-stack serverless web application built on **AWS** that brings two festive experiences together in one cohesive, privacy-first platform:
+**A little Christmas magic, powered by AWS.**
 
-1. **Friends Secret Santa** — Host private gift exchanges across cities, share invite links, collect private wishlists, configure pairing restrictions, run a constraint-aware draw, handle late dropouts/arrivals cleanly, and generate a private **SantaSync Memories** keepsake with ZIP card downloads.
-2. **Charitable Wish Fulfilment** — Approved orphanages, shelters, and community organizations publish up to 100 item wish requests (without exposing any beneficiary personal details). Everyday supporters browse wishes, discover gifts within budget on Amazon India, commit with a delivery window, and organizations confirm receipt.
+SantaSync brings people together across cities through private Secret Santa exchanges and helps everyday supporters fulfil meaningful wishes from charitable organizations.
 
----
-
-## Why SantaSync? (Idea & Impact)
-
-Organizing Secret Santa across cities usually collapses into messy spreadsheets, leaked matches, and awkward last-minute dropouts. Meanwhile, people who want to buy a real gift for an orphanage or shelter rarely have a simple, transparent way to see what is needed and coordinate delivery.
-
-SantaSync solves both:
-- **For friend groups & teams:** Set a budget, invite via link/code, set who cannot be paired with whom, and let the solver handle the draw—while keeping every match and wishlist strictly private.
-- **For verified charities & supporters:** Organizations post concrete item requests with an approximate INR price; supporters claim a wish atomically (so two people never buy the same item) and receive the organization's delivery details only after committing.
-- **For lasting memories:** Once an exchange is marked completed, participants upload a portrait and a photo of the gift they received to unlock a private **SantaSync Memories** slideshow and downloadable `1080×1920` reveal cards (individual PNGs or a backend-streamed ZIP archive).
+Whether you're organizing a gift exchange with friends who live miles apart or helping an organization get something it genuinely needs, SantaSync makes the process simple, private, and coordinated.
 
 ---
 
-## Built on AWS
+## 🎄 The Experience
 
-SantaSync is architected for **AWS Free Tier** and low-cost serverless deployment via **AWS SAM** ([infrastructure/template.yaml](file:///e:/SantaSync/infrastructure/template.yaml)) and **AWS Amplify** ([amplify.yml](file:///e:/SantaSync/amplify.yml))—with **zero NAT Gateways** or always-on load balancers.
+SantaSync brings two experiences together.
+
+### 01. Friends Secret Santa
+
+**Distance shouldn't get in the way of Christmas.**
+
+Organize a Secret Santa exchange with friends, family, or teammates, wherever they are.
+
+- Create private events and invite participants through shareable links.
+- Set a gift budget and let participants submit private wishlists.
+- Configure pairing restrictions so certain people are never matched.
+- Run a constraint-aware randomized draw.
+- Handle late arrivals and dropouts before the draw without compromising assignments.
+- Reveal only the authenticated participant's own match.
+- Create a private SantaSync Memories experience after the exchange.
+
+### 02. Charitable Wish Fulfilment
+
+**Make someone's Christmas a little brighter.**
+
+Approved orphanages, shelters, and community organizations can publish item-based wishes for supporters to fulfil.
+
+- Organizations apply for approval before publishing wishes.
+- Publish up to 100 item requests without exposing beneficiary identities.
+- Supporters browse available wishes and find gifts within their budget.
+- Discover suitable products through Amazon India search links.
+- Claim a wish with an intended delivery window.
+- Organizations confirm receipt once the item arrives.
+
+A wish can only be claimed once, preventing multiple supporters from unknowingly committing to the same request.
+
+### 03. SantaSync Memories
+
+**The best part of an exchange is remembering it.**
+
+The celebration doesn't end when gifts are exchanged.
+
+Once an event is completed, participants can upload:
+- A portrait of themselves.
+- A photograph of the gift they received.
+
+When all active participants have uploaded their photos, the organizer can generate a private memories experience.
+
+It includes:
+- A festive reveal slideshow with synthesized background music.
+- Personalized vertical `1080 × 1920` reveal cards.
+- Individual PNG downloads.
+- A downloadable ZIP containing all generated cards.
+
+The memories belong to the event participants. SantaSync does not publish them publicly.
+
+---
+
+## ✨ Why SantaSync?
+
+Two problems inspired this project.
+
+**The first:** Organizing Secret Santa across different cities often means spreadsheets, manually assigning people, accidentally revealing matches, and struggling when someone drops out.
+
+**The second:** People are often willing to help charitable organizations but don't know what is actually needed, how much it costs, or how to coordinate fulfilment.
+
+SantaSync connects these experiences through one platform.
+
+It makes a fun seasonal tradition easier to organize while creating a straightforward way to turn goodwill into tangible gifts.
+
+---
+
+## ☁️ Built on AWS
+
+SantaSync is deployed using AWS serverless infrastructure, with AWS services handling hosting, authentication, API execution, persistent storage, and private file management.
+
+### AWS Architecture
 
 ```mermaid
-flowchart LR
-  User["Browser (React + TypeScript + Vite)"] -->|"HTTPS"| Amplify["AWS Amplify Hosting"]
-  User -->|"Google OAuth 2.0 + PKCE"| Cognito["Amazon Cognito Hosted UI"]
-  User -->|"HTTPS + HttpOnly Cookie / Bearer JWT"| APIGW["Amazon API Gateway (HTTP API)"]
-  APIGW -->|"Mangum ASGI Adapter"| Lambda["AWS Lambda (FastAPI / Python 3.12)"]
-  Lambda -->|"JWKS RS256 Verification"| Cognito
-  Lambda -->|"SQLAlchemy + Alembic (SSL)"| RDS[("Amazon RDS PostgreSQL 16")]
-  Lambda -->|"Presigned URLs & Private Objects"| S3["Amazon S3 (Private Bucket)"]
-  Lambda -->|"Structured Logs"| CW["Amazon CloudWatch Logs"]
+flowchart TD
+    U["👤 User Browser<br/>React + TypeScript + Vite"]
+
+    subgraph AWS["☁️ AWS Cloud"]
+        A["AWS Amplify<br/>Frontend Hosting"]
+        C["Amazon Cognito<br/>Google OAuth 2.0 + PKCE"]
+        G["Amazon API Gateway<br/>HTTP API"]
+        L["AWS Lambda<br/>FastAPI + Mangum"]
+        R[("Amazon RDS<br/>PostgreSQL 16")]
+        S[("Amazon S3<br/>Private Object Storage")]
+        W["Amazon CloudWatch<br/>Logs and Monitoring"]
+    end
+
+    U -->|"HTTPS"| A
+    U <-->|"Authentication"| C
+    U -->|"Authenticated API Requests"| G
+    G --> L
+    L <-->|"JWT / JWKS Verification"| C
+    L <-->|"SQLAlchemy + SSL"| R
+    L <-->|"Presigned Upload / Download URLs"| S
+    L --> W
 ```
 
-| AWS Service | Role in SantaSync |
-| --- | --- |
-| **AWS Amplify** | Hosts the React + TypeScript + Vite SPA with automated GitHub builds and SPA rewrite rules (`_redirects`). |
-| **Amazon Cognito** | Google OAuth 2.0 Authorization Code + PKCE (`S256`) login, Hosted UI, and RS256 JWKS JWT verification. |
-| **Amazon API Gateway** | HTTP API routing all `/api/*` and `/uploads/wishlists/*` requests to Lambda with strict CORS and credentials support. |
-| **AWS Lambda** | Serverless FastAPI execution via `Mangum` (`backend/app/lambda_handler.py`) with Lambda-tuned DB pooling. |
-| **Amazon RDS (PostgreSQL 16)** | Relational source of truth (`db.t4g.micro`, SSL enforced) for users, organizations, wishes, events, restrictions, and 1-to-1 assignments. |
-| **Amazon S3** | 100% private bucket (`PublicAccessBlock` + AES-256 encryption) for wishlist photos (short-lived presigned URLs) and private memory photos. |
-| **Amazon CloudWatch Logs** | Centralized Lambda request and error logging (14-day retention). |
+### AWS Services and Their Responsibilities
+
+| AWS Service | What it does |
+|---|---|
+| **AWS Amplify** | Hosts the React frontend and automates builds and deployments from GitHub. |
+| **Amazon Cognito** | Handles Google OAuth 2.0 authentication using Authorization Code + PKCE. |
+| **Amazon API Gateway** | Provides the HTTP API entry point and routes requests to Lambda. |
+| **AWS Lambda** | Runs the FastAPI backend using the Mangum ASGI adapter. |
+| **Amazon RDS** | Stores relational application data in PostgreSQL 16 with SSL-enforced connections. |
+| **Amazon S3** | Stores private wishlist and memories photographs with presigned URL access. |
+| **Amazon CloudWatch** | Collects backend logs for debugging and operational visibility. |
+
+The infrastructure is defined using **AWS SAM**, keeping the backend deployment reproducible and infrastructure-as-code driven.
+
+The architecture avoids NAT Gateways and always-on application servers to keep infrastructure simple and cost-conscious.
 
 ---
 
-## Key Features & Engineering Highlights
+## 🧠 Engineering Highlights
 
-### 1. Constraint-Aware Secret Santa Matching + Concurrency Safety
-- **Backtracking Solver (`backend/app/services/matching_engine.py`)**: Uses randomized backtracking with Minimum Remaining Values (MRV) and forward checking to produce a valid derangement honoring every participant's pairing restrictions.
-- **Pre-Draw Late Dropout & Late Arrival (`backend/app/services/event_service.py`)**: Organizers can soft-remove a participant (`status='removed'`) or toggle late joining before the draw without altering the original deadline. Both operations lock the event row with `SELECT ... FOR UPDATE` so a concurrent join/removal and draw can never corrupt assignments.
-- **Strict Match Privacy**: `GET /api/events/{event_id}/my-assignment` queries only the authenticated giver's single assignment—nobody (not even the host) can view other participants' matches.
+SantaSync isn't just a collection of CRUD operations. Several important parts of the application required careful handling of correctness, privacy, and concurrency.
 
-### 2. Charitable Wish Fulfilment
-- **Atomic Claiming**: `POST /api/wishes/{wish_id}/claim` executes a conditional SQL `UPDATE ... WHERE id = :id AND status = 'available' RETURNING id` so two supporters can never claim the same wish concurrently.
-- **Privacy-First Design**: Public available wish listings (`GET /api/wishes/available/paginated`) never expose street addresses or phone numbers—complete delivery details are revealed only to the supporter who claims the wish.
-- **Delivery Confirmation**: Organizations confirm receipt (`fulfilled`) or mark `not-received` (incrementing `not_received_count` and returning the wish to `available`).
+### 1. Constraint-Aware Secret Santa Matching
 
-### 3. SantaSync Memories (Private Post-Exchange Keepsake)
-- **Private Uploads & Generation**: Once an event is `completed`, active participants upload their `self` and `gift` photos (validated via Pillow, max 5 MB). When all active participants are ready, the organizer generates the memory once.
-- **Slideshow, Music & ZIP Export**: Includes a festive reveal slideshow with synthesized Web Audio music, individual `1080×1920` PNG card downloads, and a **Download All Cards (ZIP)** button backed by `GET /api/events/{event_id}/memories/download-zip` (rendered server-side with Pillow and streamed via `SpooledTemporaryFile`).
+**The challenge:** How do you generate a valid randomized draw when some participants cannot be paired with particular people?
 
-### 4. Clean, Guided UX
-- **Normal User Dashboard**: 3 summary cards (**Create Event**, **Join Event**, **Fulfil a Wish**) + 4 clean tabs (**Fulfil a Wish** with pagination, **All Those I Fulfilled**, **My Address**, **Apply as Organization**). Users must save their 3-field address before creating or joining an event (enforced on both frontend and backend).
-- **Organization Dashboard**: 3 tabs (**Add Wish** using the saved org address automatically, **View Organization Wishes** with backend pagination and status filters, **Add / Edit Address**).
-- **Events Page**: Preserved summary card + lifecycle-aware tabs (**My Assignment**, **SantaSync Memories**, **My Wishlist**, **Pairing Restrictions**, **Participants**) with disabled states for actions that no longer apply.
+The matching engine uses randomized backtracking with:
+
+- Minimum Remaining Values (MRV) to prioritize participants with fewer valid choices.
+- Forward checking to eliminate impossible branches early.
+- Constraint validation to ensure every participant receives exactly one valid match.
+- Derangement rules to prevent anyone from drawing themselves.
+
+The solver either finds a valid assignment or reports that no valid assignment exists.
+
+### 2. Concurrency-Safe Event Management
+
+Late dropouts and arrivals can make a Secret Santa draw complicated.
+
+SantaSync uses database transactions and `SELECT ... FOR UPDATE` event-row locking to coordinate event changes and draw operations.
+
+This ensures concurrent participant changes cannot silently corrupt the assignment process.
+
+### 3. Strict Assignment Privacy
+
+Even the event organizer cannot retrieve everyone else's matches through the participant assignment endpoint.
+
+The authenticated participant can retrieve only their own assignment.
+
+This keeps the surprise intact.
+
+### 4. Atomic Wish Claiming
+
+What happens when two supporters try to claim the same wish simultaneously?
+
+SantaSync uses a conditional SQL update:
+
+`UPDATE ... WHERE status = 'available' RETURNING id`
+
+Only one transaction can successfully claim the available wish.
+
+This prevents duplicate claims under concurrent requests.
+
+### 5. Privacy-First Charitable Fulfilment
+
+Public wish listings expose item information without revealing beneficiaries' personal details.
+
+Organization delivery addresses and phone numbers are shared only with the authenticated supporter who successfully claims a wish.
+
+### 6. Private Memories and File Management
+
+Memories photographs are stored in a private S3 bucket.
+
+The backend validates uploaded images, controls access, generates personalized reveal cards, and streams ZIP archives without requiring the entire archive to be held in memory.
 
 ---
 
-## Tech Stack
+## 🛠️ Tech Stack
 
-- **Frontend:** React 18, TypeScript, Vite, React Router 6, Tailwind CSS, GSAP, Vitest + React Testing Library
-- **Backend:** Python 3.12+, FastAPI, SQLAlchemy 2.0, Alembic, Pydantic v2, PyJWT, Pillow, Boto3, Mangum
-- **Database:** PostgreSQL 16 (Docker locally, Amazon RDS in production)
-- **Infrastructure:** AWS SAM (`infrastructure/template.yaml`) + AWS Amplify (`amplify.yml`)
+| Layer | Technologies |
+|---|---|
+| Frontend | React 18, TypeScript, Vite, React Router 6 |
+| UI & Animation | Tailwind CSS, GSAP |
+| Backend | Python, FastAPI, Pydantic v2 |
+| ORM & Migrations | SQLAlchemy 2.0, Alembic |
+| Authentication | Amazon Cognito, Google OAuth 2.0, PKCE, PyJWT |
+| Database | PostgreSQL 16, Amazon RDS |
+| Storage | Amazon S3, Boto3, Presigned URLs |
+| Cloud Infrastructure | AWS SAM, AWS Amplify, API Gateway, Lambda |
+| Image Processing | Pillow |
+| Backend Testing | Pytest |
+| Frontend Testing | Vitest, React Testing Library |
 
 ---
 
-## Project Structure
+## 🏗️ Project Structure
 
 ```text
 SantaSync/
-├── amplify.yml                         # AWS Amplify frontend build specification
-├── docker-compose.yml                  # Local PostgreSQL 16 container
+├── amplify.yml
+├── docker-compose.yml
+│
 ├── infrastructure/
-│   ├── template.yaml                   # AWS SAM template (API GW, Lambda, RDS, S3, Cognito)
-│   └── samconfig.toml.example          # Example SAM deployment parameters
+│   ├── template.yaml
+│   └── samconfig.toml.example
+│
 ├── backend/
-│   ├── alembic/                        # Database migrations
+│   ├── alembic/
 │   ├── app/
-│   │   ├── api/routes/                 # auth, addresses, organizations, admin, wishes, events, memories
-│   │   ├── models/                     # SQLAlchemy ORM models
-│   │   ├── schemas/                    # Pydantic v2 request/response contracts
-│   │   ├── services/                   # Matching engine, auth providers, S3/local storage, business logic
-│   │   ├── scripts/                    # reset_dev.py, reset_db.py, seed_demo.py, seed_admin.py
-│   │   ├── main.py                     # FastAPI application
-│   │   └── lambda_handler.py           # AWS Lambda Mangum entrypoint
-│   ├── tests/                          # Pytest unit & integration suites
-│   ├── .env.example
-│   └── requirements.txt
+│   │   ├── api/routes/
+│   │   ├── models/
+│   │   ├── schemas/
+│   │   ├── services/
+│   │   ├── scripts/
+│   │   ├── main.py
+│   │   └── lambda_handler.py
+│   │
+│   ├── tests/
+│   ├── requirements.txt
+│   └── .env.example
+│
 └── frontend/
-    ├── public/_redirects               # SPA routing fallback for AWS Amplify
+    ├── public/
     ├── src/
-    │   ├── components/                 # Layout, auth guards, memories slideshow/cards, UI forms
-    │   ├── context/AuthContext.tsx     # Auth state (Dev & Cognito PKCE)
-    │   ├── lib/                        # API client, Cognito PKCE helper, PNG export, formatting
-    │   └── pages/                      # Landing, Login, AuthCallback, Dashboards, Events
-    ├── .env.example
-    └── package.json
+    │   ├── components/
+    │   ├── context/
+    │   ├── lib/
+    │   └── pages/
+    ├── package.json
+    └── .env.example
 ```
 
 ---
 
-## Local Development Quickstart
+## 🚀 Run Locally
+
+You can run SantaSync locally for development and testing.
+
+### Prerequisites
+
+- Python 3.12+
+- Node.js and npm
+- Docker Desktop
+- Git
 
 ### 1. Start PostgreSQL
+
 ```powershell
 cd e:\SantaSync
 docker compose up -d
 ```
 
-### 2. Backend Setup, Reset & Demo Seed
+### 2. Set Up the Backend
+
 ```powershell
 cd e:\SantaSync\backend
+
 copy .env.example .env
+
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
+
 pip install -r requirements.txt
+
 alembic upgrade head
+
 python -m app.scripts.reset_dev
+
 uvicorn app.main:app --reload --port 8000
 ```
-`reset_dev` clears local uploads, resets the local database (strictly guarded against production/RDS), and seeds:
-- **1 Admin** (`SantaSync Admin`)
-- **7 Story Users** (`Doraemon`, `Nobita`, `Shizuka`, `Gian`, `Suneo`, `Dekisugi`, `Dorami`)
-- **3 Approved Organizations** (`Palna — Delhi Council for Child Welfare`, `Shreevatsa — SOFOSH`, `Kathiawad Balashram`)
 
-### 3. Frontend Setup
+The development reset script seeds demonstration data, including:
+
+- One administrator.
+- Seven story users.
+- Three approved charitable organizations.
+
+### 3. Set Up the Frontend
+
+Open another terminal:
+
 ```powershell
 cd e:\SantaSync\frontend
+
 copy .env.example .env
+
 npm install
+
 npm run dev
 ```
-Open `http://localhost:5173` (Swagger UI available at `http://localhost:8000/docs` in development).
+
+Open:
+
+**http://localhost:5173**
+
+Backend API documentation:
+
+**http://localhost:8000/docs**
 
 ---
 
-## Running Tests
+## 🧪 Testing
+
+SantaSync includes automated backend and frontend tests.
+
+### Backend
 
 ```powershell
-# Backend tests (matching engine, wish fulfilment, late dropout/arrival, privacy, memories, ZIP export, S3, Cognito, Lambda)
 cd e:\SantaSync\backend
-.\.venv\Scripts\Activate.ps1
-pytest -v
 
-# Frontend unit tests & production build check
+.\.venv\Scripts\Activate.ps1
+
+pytest -v
+```
+
+Coverage includes matching logic, wish claiming, event lifecycle, privacy, memories, ZIP generation, S3 integration, Cognito authentication, and Lambda-related behavior.
+
+### Frontend
+
+```powershell
 cd e:\SantaSync\frontend
+
 npm test
+
 npm run build
 ```
 
 ---
 
-<!-- ## Deploying to AWS
+## 🎁 Made for a Little More Christmas Magic
 
-Follow the step-by-step [AWS Deployment Guide](file:///e:/SantaSync/docs/AWS_DEPLOYMENT_GUIDE.md) to:
-1. Connect GitHub to **AWS Amplify** (`amplify.yml`).
-2. Create Google OAuth 2.0 credentials.
-3. Deploy the backend stack with `sam build && sam deploy` ([infrastructure/template.yaml](file:///e:/SantaSync/infrastructure/template.yaml)).
-4. Run `alembic upgrade head` against Amazon RDS PostgreSQL.
-5. Configure Amplify environment variables (`VITE_API_BASE_URL`, `VITE_AUTH_MODE=cognito`, `VITE_COGNITO_DOMAIN`, `VITE_COGNITO_CLIENT_ID`).
+SantaSync started with a simple thought:
 
-For full internal architecture details, see [DEVELOPER_GUIDE.md](file:///e:/SantaSync/docs/DEVELOPER_GUIDE.md). -->
+**What if organizing a Secret Santa exchange was as easy as exchanging gifts? And what if the same platform could help someone receive a gift they genuinely need?**
+
+A little coordination, a little technology, and a lot of Christmas spirit.
+
+Built with ❤️ and AWS.
+
+**SantaSync — Secret Santa, sorted.**
