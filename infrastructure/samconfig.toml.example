@@ -1,0 +1,20 @@
+version = 0.1
+
+[default.deploy.parameters]
+stack_name = "santasync-prod"
+resolve_s3 = true
+s3_prefix = "santasync-prod"
+region = "ap-south-1"
+capabilities = "CAPABILITY_IAM"
+parameter_overrides = [
+  "EnvironmentName=prod",
+  "FrontendOrigin=https://main.YOUR_AMPLIFY_ID.amplifyapp.com",
+  "AdminEmails=your-admin@gmail.com",
+  "DbMasterUsername=santasync_admin",
+  "DbMasterPassword=REPLACE_WITH_STRONG_PASSWORD",
+  "AllowedDbCidr=0.0.0.0/0",
+  "CognitoDomainPrefix=santasync-yourname-prod",
+  "GoogleClientId=REPLACE_WITH_GOOGLE_CLIENT_ID",
+  "GoogleClientSecret=REPLACE_WITH_GOOGLE_CLIENT_SECRET",
+  "LocationProviderMode=mock"
+]

@@ -346,16 +346,25 @@ npm run build
 
 ## Deployment & Production Readiness
 
-SantaSync is designed for AWS deployment with the following target architecture:
-- **Frontend**: AWS Amplify (`VITE_AUTH_MODE=cognito`, `VITE_API_BASE_URL` pointing to API Gateway/Lambda) — *ready to build with Vite; not yet deployed*.
-- **Authentication**: Amazon Cognito Hosted UI (Google OAuth 2.0 PKCE) — *interface defined in `CognitoAuthProvider`; JWKS verification and frontend PKCE redirect remain to be wired for production*.
-- **Backend**: FastAPI on AWS Lambda (e.g., via Mangum) — *local FastAPI app complete; Lambda adapter/deployment config pending*.
-- **Database**: Amazon RDS PostgreSQL — *SQLAlchemy models and Alembic migrations ready*.
-- **Image Storage**: Amazon S3 — *`S3StorageBackend` placeholder ready for `boto3` implementation*.
+SantaSync is ready for AWS deployment using the included SAM template ([infrastructure/template.yaml](infrastructure/template.yaml)) and Amplify build spec ([amplify.yml](amplify.yml)). See [docs/AWS_DEPLOYMENT_GUIDE.md](docs/AWS_DEPLOYMENT_GUIDE.md) for the complete step-by-step guide:
+
+- **Frontend**: AWS Amplify (`VITE_AUTH_MODE=cognito`, `VITE_API_BASE_URL`, `VITE_COGNITO_DOMAIN`, `VITE_COGNITO_CLIENT_ID`).
+- **Authentication**: Amazon Cognito Hosted UI (Google OAuth 2.0 PKCE on `/auth/callback`, `POST /api/auth/cognito-session`, and JWKS RS256 verification).
+- **Backend**: FastAPI on AWS Lambda via Mangum (`backend/app/lambda_handler.py`) behind API Gateway HTTP API.
+- **Database**: Amazon RDS PostgreSQL 16 with Alembic migrations and Lambda-safe connection pooling.
+- **Image Storage**: Private Amazon S3 (`S3StorageBackend`) with presigned URLs for wishlist images and authorized streaming for private memory photos and ZIP downloads.
 
 ---
 
-## Known Limitations & Future Work
+## Local Reset & Seed Scripts
+
+To cleanly reset the local development database + local storage and seed the demo accounts (1 admin, 7 Doraemon story users, and 3 organizations):
+
+```powershell
+cd backend
+.\.venv\Scripts\Activate.ps1
+python -m app.scripts.reset_dev
+```
 
 - **AWS Production Integrations**: `CognitoAuthProvider.verify_token` and `S3StorageBackend.save_wishlist_image` are placeholders awaiting AWS Cognito and S3 deployment configuration.
 - **Secret Santa Lifecycle Extras**: Post-draw rematching is not implemented in this version (pre-draw participant dropout and marking a drawn event `completed` for SantaSync Memories are supported).

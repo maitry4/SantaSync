@@ -1,14 +1,23 @@
 import hashlib
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.config import Settings, get_settings
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.auth import AuthMeResponse, DevLoginRequest, DevLoginResponse, ProfileLocationUpdateRequest, UserOut
-from app.services.auth_provider import AuthIdentity, DevAuthProvider
+from app.schemas.auth import (
+    AuthMeResponse,
+    CognitoSessionRequest,
+    CognitoSessionResponse,
+    DevLoginRequest,
+    DevLoginResponse,
+    ProfileLocationUpdateRequest,
+    UserOut,
+)
+from app.services.auth_provider import AuthIdentity, DevAuthProvider, get_auth_provider
 from app.services.organization_service import get_user_application
 from app.services.user_service import get_or_create_user_from_identity, normalize_email
 
@@ -55,12 +64,44 @@ def logout(
     response: Response,
     settings: Settings = Depends(get_settings),
 ) -> dict[str, str]:
+    is_prod = settings.ENV == "production"
     response.delete_cookie(
         key=settings.AUTH_COOKIE_NAME,
         httponly=True,
-        samesite="lax",
+        samesite="none" if is_prod else "lax",
+        secure=is_prod,
     )
     return {"message": "Signed out successfully."}
+
+
+@router.post("/cognito-session", response_model=CognitoSessionResponse)
+def create_cognito_session(
+    payload: CognitoSessionRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> CognitoSessionResponse:
+    if settings.AUTH_PROVIDER != "cognito":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cognito session exchange is only enabled when AUTH_PROVIDER=cognito.",
+        )
+
+    provider = get_auth_provider(settings)
+    identity = provider.verify_token(payload.token)
+    user = get_or_create_user_from_identity(db=db, identity=identity, settings=settings)
+
+    is_prod = settings.ENV == "production"
+    response.set_cookie(
+        key=settings.AUTH_COOKIE_NAME,
+        value=payload.token,
+        httponly=True,
+        samesite="none" if is_prod else "lax",
+        secure=is_prod,
+        max_age=settings.AUTH_TOKEN_EXPIRE_MINUTES * 60,
+    )
+    application = get_user_application(db, user.id)
+    return CognitoSessionResponse(user=user, organization_application=application)
 
 
 if get_settings().is_dev_auth_enabled:
@@ -79,13 +120,23 @@ if get_settings().is_dev_auth_enabled:
             )
 
         normalized_email = normalize_email(payload.email)
-        stable_sub = payload.sub.strip() if payload.sub and payload.sub.strip() else (
-            f"dev-google-{hashlib.sha256(normalized_email.encode('utf-8')).hexdigest()[:24]}"
+        entered_name = " ".join(payload.name.split()).strip()
+        existing_user = db.scalar(select(User).where(User.email == normalized_email))
+        if existing_user is None or existing_user.name.strip().lower() != entered_name.lower():
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Account not found. Please enter the exact name and email of a seeded development account.",
+            )
+
+        stable_sub = (
+            existing_user.cognito_sub
+            or (payload.sub.strip() if payload.sub and payload.sub.strip() else None)
+            or f"dev-google-{hashlib.sha256(normalized_email.encode('utf-8')).hexdigest()[:24]}"
         )
         identity = AuthIdentity(
             sub=stable_sub,
             email=normalized_email,
-            name=payload.name.strip(),
+            name=existing_user.name,
             email_verified=True,
         )
         user = get_or_create_user_from_identity(db=db, identity=identity, settings=settings)

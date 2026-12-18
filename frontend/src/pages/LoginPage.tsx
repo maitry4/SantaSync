@@ -4,34 +4,17 @@ import DashboardLayout from '../components/layout/DashboardLayout'
 import { LoadingScreen } from '../components/auth/ProtectedRoute'
 import { getDashboardPathForRole, useAuth } from '../context/AuthContext'
 import { ApiError } from '../lib/api'
+import { startCognitoGoogleLogin } from '../lib/cognito'
 
 const AUTH_MODE = import.meta.env.VITE_AUTH_MODE || 'dev'
-
-const DEV_PRESETS = [
-  {
-    label: 'Normal User (Alice)',
-    name: 'Alice Claus',
-    email: 'alice@example.com',
-  },
-  {
-    label: 'Second Normal User (Bob)',
-    name: 'Bob Elf',
-    email: 'bob@example.com',
-  },
-  {
-    label: 'Seeded Admin',
-    name: 'SantaSync Admin',
-    email: 'admin@santasync.local',
-  },
-]
 
 export default function LoginPage() {
   const { user, loading, sessionMessage, clearSessionMessage, loginWithDev } = useAuth()
   const location = useLocation()
   const fromPath = (location.state as { from?: string } | null)?.from
-  const [showDevPicker, setShowDevPicker] = useState(false)
-  const [name, setName] = useState('Alice Claus')
-  const [email, setEmail] = useState('alice@example.com')
+  const [showDevForm, setShowDevForm] = useState(false)
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -47,14 +30,18 @@ export default function LoginPage() {
     return <Navigate to={safeTarget} replace />
   }
 
-  const handleGoogleClick = () => {
+  const handleGoogleClick = async () => {
     clearSessionMessage()
     setError(null)
     if (AUTH_MODE === 'dev') {
-      setShowDevPicker(true)
+      setShowDevForm(true)
       return
     }
-    setError('AWS Cognito Google OAuth PKCE redirect is configured for production deployment only.')
+    try {
+      await startCognitoGoogleLogin(fromPath)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to start Google sign-in.')
+    }
   }
 
   const handleDevSubmit = async (e: FormEvent) => {
@@ -97,7 +84,7 @@ export default function LoginPage() {
 
             <button
               type="button"
-              onClick={handleGoogleClick}
+              onClick={() => void handleGoogleClick()}
               className="mt-6 inline-flex w-full items-center justify-center gap-3 rounded-full border-2 border-cocoa/15 bg-white px-6 py-3.5 font-display text-base font-bold text-cocoa shadow-sm transition-transform hover:-translate-y-0.5 hover:border-xmasred/40"
             >
               <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
@@ -122,38 +109,17 @@ export default function LoginPage() {
             </button>
           </div>
 
-          {AUTH_MODE === 'dev' && showDevPicker && (
+          {AUTH_MODE === 'dev' && showDevForm && (
             <form onSubmit={handleDevSubmit} className="mt-7 border-t border-cocoa/15 pt-6">
               <div className="mb-4 rounded-2xl bg-parchment px-4 py-2.5 text-xs text-cocoa/85">
-                <strong className="font-display text-xmasred">Local Development Mode:</strong> Simulates a
-                Google-authenticated identity for testing roles locally. Disabled in production.
-              </div>
-
-              <div className="mb-4">
-                <p className="mb-2 font-display text-xs font-bold uppercase tracking-wide text-cocoa/70">
-                  Quick Test Identities
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {DEV_PRESETS.map((preset) => (
-                    <button
-                      key={preset.email}
-                      type="button"
-                      onClick={() => {
-                        setName(preset.name)
-                        setEmail(preset.email)
-                      }}
-                      className="rounded-full border border-cocoa/20 bg-parchment px-3 py-1 text-xs font-bold text-cocoa transition-colors hover:border-xmasred hover:text-xmasred"
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
+                <strong className="font-display text-xmasred">Local Demo Mode:</strong> Sign in with
+                a seeded development account’s name and email. Disabled in production.
               </div>
 
               <div className="space-y-4">
                 <div>
                   <label htmlFor="dev-name" className="block font-display text-sm font-bold text-cocoa">
-                    Display Name
+                    Name
                   </label>
                   <input
                     id="dev-name"
@@ -162,13 +128,13 @@ export default function LoginPage() {
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     className="mt-1 w-full rounded-xl border border-cocoa/20 bg-white px-3.5 py-2.5 text-base text-cocoa focus:border-xmasred focus:outline-none"
-                    placeholder="e.g. Alice Claus"
+                    placeholder="Enter your name"
                   />
                 </div>
 
                 <div>
                   <label htmlFor="dev-email" className="block font-display text-sm font-bold text-cocoa">
-                    Google Email
+                    Email
                   </label>
                   <input
                     id="dev-email"
@@ -177,7 +143,7 @@ export default function LoginPage() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     className="mt-1 w-full rounded-xl border border-cocoa/20 bg-white px-3.5 py-2.5 text-base text-cocoa focus:border-xmasred focus:outline-none"
-                    placeholder="e.g. alice@example.com"
+                    placeholder="Enter your email"
                   />
                 </div>
 
@@ -186,7 +152,7 @@ export default function LoginPage() {
                   disabled={submitting}
                   className="pill-btn w-full justify-center disabled:opacity-60"
                 >
-                  {submitting ? 'Signing in...' : 'Simulate Google Sign-In'}
+                  {submitting ? 'Signing in...' : 'Sign In'}
                 </button>
               </div>
             </form>

@@ -60,3 +60,12 @@ class DevLoginResponse(BaseModel):
     token_type: str = "bearer"
     user: UserOut
     organization_application: ApplicationSummaryOut | None = None
+
+
+class CognitoSessionRequest(BaseModel):
+    token: str = Field(min_length=10, max_length=8192)
+
+
+class CognitoSessionResponse(BaseModel):
+    user: UserOut
+    organization_application: ApplicationSummaryOut | None = None

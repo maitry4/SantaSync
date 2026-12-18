@@ -396,6 +396,12 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  createCognitoSession: (token: string) =>
+    request<AuthMeResponse>('/api/auth/cognito-session', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    }),
+
   logout: () =>
     request<{ message: string }>('/api/auth/logout', {
       method: 'POST',

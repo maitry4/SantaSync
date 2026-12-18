@@ -6,22 +6,31 @@ from app.db.session import SessionLocal
 from app.scripts.seed_admin import seed_admins
 
 
-def reset_database() -> None:
+def assert_safe_dev_environment() -> None:
     settings = get_settings()
     if settings.ENV != "development":
-        raise RuntimeError("reset_db can only be run when ENV=development")
+        raise RuntimeError("Refusing to run destructive reset: ENV must be 'development'.")
+    db_url = settings.DATABASE_URL.lower()
+    if ".rds.amazonaws.com" in db_url or "rds." in db_url:
+        raise RuntimeError("Refusing to reset database: DATABASE_URL appears to point to Amazon RDS.")
+
+
+def reset_database(reseed_admins: bool = True) -> None:
+    assert_safe_dev_environment()
 
     with SessionLocal() as db:
         db.execute(
             text(
                 "TRUNCATE TABLE secret_santa_assignments, pairing_restrictions, "
                 "participant_wishlist_items, event_participants, secret_santa_events, "
-                "wishlists, organization_applications, users RESTART IDENTITY CASCADE"
+                "wishlists, delivery_addresses, organization_applications, users "
+                "RESTART IDENTITY CASCADE"
             )
         )
         db.commit()
     print("Truncated all application tables.")
-    seed_admins()
+    if reseed_admins:
+        seed_admins()
 
 
 if __name__ == "__main__":

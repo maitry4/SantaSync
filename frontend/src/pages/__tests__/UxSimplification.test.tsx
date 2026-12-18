@@ -27,17 +27,25 @@ describe('UX Simplification UI', () => {
     vi.restoreAllMocks()
   })
 
-  it('renders clean LoginPage without removed tagline', () => {
+  it('renders clean LoginPage without removed tagline or seeded account list', () => {
     render(
       <MemoryRouter>
         <LoginPage />
       </MemoryRouter>,
     )
 
-    expect(screen.getByRole('button', { name: /continue with google/i })).toBeInTheDocument()
+    const googleBtn = screen.getByRole('button', { name: /continue with google/i })
+    expect(googleBtn).toBeInTheDocument()
     expect(
       screen.queryByText(/one-click google sign-in — no passwords to remember\./i),
     ).not.toBeInTheDocument()
+
+    fireEvent.click(googleBtn)
+    expect(screen.getByLabelText(/^name$/i)).toHaveValue('')
+    expect(screen.getByLabelText(/^email$/i)).toHaveValue('')
+    expect(screen.queryByText(/doraemon/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/palna/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/quick test identities/i)).not.toBeInTheDocument()
   })
 
   it('renders simplified 3-field DeliveryAddressForm without Google location search', () => {

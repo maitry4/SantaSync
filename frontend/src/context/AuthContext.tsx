@@ -1,5 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { api, ApiError, type OrganizationApplication, type User, type UserRole } from '../lib/api'
+import { buildCognitoLogoutUrl } from '../lib/cognito'
+
+const AUTH_MODE = import.meta.env.VITE_AUTH_MODE || 'dev'
 
 interface AuthContextValue {
   user: User | null
@@ -9,6 +12,7 @@ interface AuthContextValue {
   clearSessionMessage: () => void
   refreshMe: () => Promise<void>
   loginWithDev: (payload: { email: string; name: string; sub?: string }) => Promise<User>
+  loginWithCognito: (token: string) => Promise<User>
   logout: () => Promise<void>
 }
 
@@ -65,12 +69,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   )
 
+  const loginWithCognito = useCallback(async (token: string) => {
+    const data = await api.createCognitoSession(token)
+    setUser(data.user)
+    setApplication(data.organization_application)
+    setSessionMessage(null)
+    return data.user
+  }, [])
+
   const logout = useCallback(async () => {
     try {
       await api.logout()
     } finally {
       setUser(null)
       setApplication(null)
+      if (AUTH_MODE === 'cognito') {
+        const cognitoLogoutUrl = buildCognitoLogoutUrl()
+        if (cognitoLogoutUrl) {
+          window.location.assign(cognitoLogoutUrl)
+        }
+      }
     }
   }, [])
 
@@ -88,6 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         clearSessionMessage,
         refreshMe,
         loginWithDev,
+        loginWithCognito,
         logout,
       }}
     >

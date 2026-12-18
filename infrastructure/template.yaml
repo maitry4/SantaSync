@@ -1,0 +1,249 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: SantaSync - Production Serverless Backend, Cognito Auth, S3 Storage, and RDS PostgreSQL
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: prod
+    AllowedValues: [prod, staging]
+
+  FrontendOrigin:
+    Type: String
+    Description: Exact Amplify frontend URL without trailing slash (e.g. https://main.d12345.amplifyapp.com)
+
+  AdminEmails:
+    Type: String
+    Description: Comma-separated admin email addresses to link on first login
+
+  DbMasterUsername:
+    Type: String
+    Default: santasync_admin
+    NoEcho: true
+
+  DbMasterPassword:
+    Type: String
+    MinLength: 12
+    NoEcho: true
+    Description: PostgreSQL master password (at least 12 characters)
+
+  AllowedDbCidr:
+    Type: String
+    Default: 0.0.0.0/0
+    Description: CIDR allowed to reach PostgreSQL port 5432 (restrict to your IP when running migrations, or use Lambda SG)
+
+  CognitoDomainPrefix:
+    Type: String
+    Description: Globally unique lowercase prefix for Cognito Hosted UI domain (e.g. santasync-app-prod)
+
+  GoogleClientId:
+    Type: String
+    Description: Google OAuth 2.0 Client ID from Google Cloud Console
+
+  GoogleClientSecret:
+    Type: String
+    NoEcho: true
+    Description: Google OAuth 2.0 Client Secret from Google Cloud Console
+
+  LocationProviderMode:
+    Type: String
+    Default: mock
+    AllowedValues: [mock, google]
+
+  GoogleMapsApiKey:
+    Type: String
+    Default: ''
+    NoEcho: true
+    Description: Optional server-side Google Places API (New) key
+
+Globals:
+  Function:
+    Timeout: 30
+    MemorySize: 512
+    Runtime: python3.12
+
+Resources:
+  UploadsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'santasync-uploads-${EnvironmentName}-${AWS::AccountId}-${AWS::Region}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins:
+              - !Ref FrontendOrigin
+            AllowedMethods: [GET]
+            AllowedHeaders: ['*']
+            MaxAge: 3600
+
+  DBSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: PostgreSQL access for SantaSync API and migration runner
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          CidrIp: !Ref AllowedDbCidr
+
+  PostgresDB:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    Properties:
+      DBInstanceIdentifier: !Sub 'santasync-db-${EnvironmentName}'
+      Engine: postgres
+      EngineVersion: '16'
+      DBInstanceClass: db.t4g.micro
+      AllocatedStorage: 20
+      StorageType: gp3
+      StorageEncrypted: true
+      DBName: santasync
+      MasterUsername: !Ref DbMasterUsername
+      MasterUserPassword: !Ref DbMasterPassword
+      PubliclyAccessible: true
+      VPCSecurityGroups:
+        - !Ref DBSecurityGroup
+      BackupRetentionPeriod: 7
+
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub 'santasync-users-${EnvironmentName}'
+      AutoVerifiedAttributes: [email]
+      UsernameAttributes: [email]
+      Schema:
+        - Name: email
+          Required: true
+          Mutable: true
+        - Name: name
+          Required: false
+          Mutable: true
+
+  UserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Ref CognitoDomainPrefix
+      UserPoolId: !Ref UserPool
+
+  UserPoolGoogleProvider:
+    Type: AWS::Cognito::UserPoolIdentityProvider
+    Properties:
+      UserPoolId: !Ref UserPool
+      ProviderName: Google
+      ProviderType: Google
+      ProviderDetails:
+        client_id: !Ref GoogleClientId
+        client_secret: !Ref GoogleClientSecret
+        authorize_scopes: 'openid email profile'
+      AttributeMapping:
+        email: email
+        name: name
+        username: sub
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    DependsOn: UserPoolGoogleProvider
+    Properties:
+      ClientName: !Sub 'santasync-web-${EnvironmentName}'
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      SupportedIdentityProviders: [Google]
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email, profile]
+      CallbackURLs:
+        - !Sub '${FrontendOrigin}/auth/callback'
+      LogoutURLs:
+        - !Sub '${FrontendOrigin}/login'
+      PreventUserExistenceErrors: ENABLED
+
+  SantaSyncHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref FrontendOrigin
+        AllowMethods: [GET, POST, PATCH, PUT, DELETE, OPTIONS]
+        AllowHeaders: [Authorization, Content-Type]
+        AllowCredentials: true
+
+  SantaSyncApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub 'santasync-api-${EnvironmentName}'
+      CodeUri: ../backend/
+      Handler: app.lambda_handler.handler
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - s3:PutObject
+                - s3:GetObject
+                - s3:DeleteObject
+              Resource: !Sub '${UploadsBucket.Arn}/*'
+      Environment:
+        Variables:
+          ENV: production
+          DATABASE_URL: !Sub 'postgresql+psycopg2://${DbMasterUsername}:${DbMasterPassword}@${PostgresDB.Endpoint.Address}:${PostgresDB.Endpoint.Port}/santasync?sslmode=require'
+          CORS_ORIGINS: !Ref FrontendOrigin
+          ADMIN_EMAILS: !Ref AdminEmails
+          AUTH_PROVIDER: cognito
+          AUTH_COOKIE_NAME: santasync_session
+          AUTH_TOKEN_EXPIRE_MINUTES: '1440'
+          COGNITO_REGION: !Ref AWS::Region
+          COGNITO_USER_POOL_ID: !Ref UserPool
+          COGNITO_APP_CLIENT_ID: !Ref UserPoolClient
+          COGNITO_DOMAIN: !Sub '${CognitoDomainPrefix}.auth.${AWS::Region}.amazoncognito.com'
+          STORAGE_BACKEND: s3
+          S3_BUCKET_NAME: !Ref UploadsBucket
+          S3_REGION: !Ref AWS::Region
+          LOCATION_PROVIDER_MODE: !Ref LocationProviderMode
+          GOOGLE_MAPS_API_KEY: !Ref GoogleMapsApiKey
+      Events:
+        ProxyApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SantaSyncHttpApi
+            Path: /{proxy+}
+            Method: ANY
+        RootApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SantaSyncHttpApi
+            Path: /
+            Method: ANY
+
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/santasync-api-${EnvironmentName}'
+      RetentionInDays: 14
+
+Outputs:
+  ApiBaseUrl:
+    Description: API Gateway base URL for VITE_API_BASE_URL
+    Value: !Sub 'https://${SantaSyncHttpApi}.execute-api.${AWS::Region}.amazonaws.com'
+  CognitoDomain:
+    Description: Cognito Hosted UI domain for VITE_COGNITO_DOMAIN and Google OAuth redirect URI
+    Value: !Sub '${CognitoDomainPrefix}.auth.${AWS::Region}.amazoncognito.com'
+  CognitoUserPoolId:
+    Description: Cognito User Pool ID
+    Value: !Ref UserPool
+  CognitoClientId:
+    Description: Cognito App Client ID for VITE_COGNITO_CLIENT_ID
+    Value: !Ref UserPoolClient
+  S3BucketName:
+    Description: Private S3 bucket for wishlists and memory photos
+    Value: !Ref UploadsBucket
+  DatabaseEndpoint:
+    Description: RDS PostgreSQL endpoint hostname
+    Value: !GetAtt PostgresDB.Endpoint.Address

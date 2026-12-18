@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import ProtectedRoute from './components/auth/ProtectedRoute'
 import { AuthProvider } from './context/AuthContext'
 import AdminDashboardPage from './pages/AdminDashboardPage'
+import AuthCallbackPage from './pages/AuthCallbackPage'
 import CreateEventPage from './pages/CreateEventPage'
 import EventDashboardPage from './pages/EventDashboardPage'
 import InvitePreviewPage from './pages/InvitePreviewPage'
@@ -18,6 +19,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/auth/callback" element={<AuthCallbackPage />} />
 
           <Route
             path="/dashboard"
