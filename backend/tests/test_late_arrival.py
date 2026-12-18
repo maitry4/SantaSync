@@ -7,6 +7,7 @@ from fastapi import HTTPException
 import pytest
 
 from app.db.session import SessionLocal
+from app.models.delivery_address import DeliveryAddress
 from app.models.secret_santa import EventStatus, SecretSantaEvent
 from app.models.user import User, UserRole
 from app.schemas.event import EventCreateRequest, WishlistItemCreateRequest
@@ -22,6 +23,15 @@ def _create_user(name: str) -> User:
             role=UserRole.USER.value,
         )
         db.add(user)
+        db.flush()
+        db.add(
+            DeliveryAddress(
+                user_id=user.id,
+                recipient_name=name,
+                address_line1="456 Winter Lane, Bengaluru",
+                phone="+91 98765 00002",
+            )
+        )
         db.commit()
         db.refresh(user)
         return user

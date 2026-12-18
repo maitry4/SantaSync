@@ -7,6 +7,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from app.models.delivery_address import DeliveryAddress
 from app.models.secret_santa import (
     EventParticipant,
     EventStatus,
@@ -130,7 +131,17 @@ def _to_event_summary(db: Session, event: SecretSantaEvent, current_user_id: uui
     )
 
 
+def _require_saved_address(db: Session, user_id: uuid.UUID) -> None:
+    has_address = db.scalar(select(DeliveryAddress.id).where(DeliveryAddress.user_id == user_id))
+    if has_address is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please save your address in My Address on your dashboard before creating or joining an event.",
+        )
+
+
 def create_event(db: Session, host_user: User, payload: EventCreateRequest) -> EventSummaryOut:
+    _require_saved_address(db, host_user.id)
     invite_code = _generate_unique_invite_code(db)
     loc = payload.location
     event = SecretSantaEvent(
@@ -268,6 +279,7 @@ def get_invite_preview(
 
 
 def join_event_by_code(db: Session, user: User, invite_code: str) -> EventSummaryOut:
+    _require_saved_address(db, user.id)
     normalized_code = invite_code.strip().upper()
     # Lock the event row so concurrent joins and draw execution serialize cleanly
     event = db.scalar(

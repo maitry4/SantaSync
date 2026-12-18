@@ -3,22 +3,25 @@ import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_role
 from app.core.config import Settings, get_settings
 from app.db.session import get_db
+from app.models.delivery_address import DeliveryAddress
 from app.models.user import User, UserRole
 from app.models.wishlist import WishStatus
 from app.schemas.address import format_full_delivery_address
 from app.schemas.location import LocationData
-from app.schemas.wishlist import WishlistOut
+from app.schemas.wishlist import PaginatedWishlistsOut, WishlistOut
 from app.services.storage_service import get_storage_backend
 from app.services.wishlist_service import (
     confirm_wish_received,
     create_wishlist,
     delete_organization_wish,
     list_organization_wishlists,
+    list_organization_wishlists_paginated,
     mark_wish_not_received,
     update_organization_wish,
 )
@@ -91,10 +94,10 @@ async def submit_wishlist(
     settings: Settings = Depends(get_settings),
 ) -> WishlistOut:
     resolved_address = (address or "").strip()
-    if not resolved_address and address_line1 and location_city and location_state and postal_code and location_country:
+    if not resolved_address and address_line1 and address_line1.strip():
         resolved_address = format_full_delivery_address(
             recipient_name=recipient_name,
-            address_line1=address_line1,
+            address_line1=address_line1.strip(),
             area_locality=area_locality,
             city=location_city,
             state=location_state,
@@ -104,10 +107,36 @@ async def submit_wishlist(
             phone=contact_phone,
         )
 
+    if not resolved_address:
+        saved_addr = db.scalar(
+            select(DeliveryAddress).where(DeliveryAddress.user_id == organization_user.id)
+        )
+        if saved_addr is not None:
+            recipient_name = recipient_name or saved_addr.recipient_name
+            address_line1 = address_line1 or saved_addr.address_line1
+            area_locality = area_locality or saved_addr.area_locality
+            location_city = location_city or saved_addr.city
+            location_state = location_state or saved_addr.state
+            postal_code = postal_code or saved_addr.postal_code
+            location_country = location_country or saved_addr.country
+            landmark = landmark or saved_addr.landmark
+            contact_phone = contact_phone or saved_addr.phone
+            resolved_address = format_full_delivery_address(
+                recipient_name=recipient_name,
+                address_line1=saved_addr.address_line1,
+                area_locality=area_locality,
+                city=location_city,
+                state=location_state,
+                postal_code=postal_code,
+                country=location_country,
+                landmark=landmark,
+                phone=contact_phone,
+            )
+
     if not title.strip() or len(resolved_address) < 5:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Item name and complete delivery address (at least 5 characters) are required.",
+            detail="Item name and organization address (at least 5 characters) are required. Save your organization address in Add / Edit Address first.",
         )
 
     location = _parse_optional_location(
@@ -154,6 +183,23 @@ def get_organization_wishlists(
         db=db,
         organization_user_id=organization_user.id,
         status_filter=wish_status,
+    )
+
+
+@router.get("/wishlists/paginated", response_model=PaginatedWishlistsOut)
+def get_organization_wishlists_paginated(
+    wish_status: WishStatus | None = Query(default=None, alias="status"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=6, ge=1, le=50),
+    organization_user: User = Depends(require_role(UserRole.ORGANIZATION)),
+    db: Session = Depends(get_db),
+) -> PaginatedWishlistsOut:
+    return list_organization_wishlists_paginated(
+        db=db,
+        organization_user_id=organization_user.id,
+        status_filter=wish_status,
+        page=page,
+        page_size=page_size,
     )
 
 

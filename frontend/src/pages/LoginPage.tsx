@@ -94,9 +94,6 @@ export default function LoginPage() {
 
           <div className="text-center">
             <h2 className="font-display text-2xl font-bold text-cocoa">Sign in</h2>
-            <p className="mt-2 text-base text-cocoa/80">
-              One-click Google sign-in — no passwords to remember.
-            </p>
 
             <button
               type="button"

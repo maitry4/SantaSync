@@ -10,7 +10,7 @@ import {
   type OrganizerMemoryReadiness,
   type SecretSantaEvent,
 } from '../../lib/api'
-import { downloadAllCardsAsPng, downloadCardAsPng } from '../../lib/memoryExport'
+import { downloadCardAsPng, triggerDownload } from '../../lib/memoryExport'
 import MemorySlideshow from './MemorySlideshow'
 import RevealCard from './RevealCard'
 
@@ -155,10 +155,17 @@ export default function SantaSyncMemoriesSection({
     if (!memory) return
     setDownloadingAll(true)
     setError(null)
+    setMsg(null)
     try {
-      await downloadAllCardsAsPng(event.name, memory.cards)
+      const { blob, filename } = await api.downloadMemoryZip(event.id)
+      triggerDownload(blob, filename)
+      setMsg(`Downloaded all memory cards as ${filename}.`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to download all PNG cards.')
+      setError(
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : 'Failed to download cards ZIP.',
+      )
     } finally {
       setDownloadingAll(false)
     }
@@ -410,7 +417,7 @@ export default function SantaSyncMemoriesSection({
                       All Reveal Cards ({memory.cards.length})
                     </h3>
                     <p className="text-xs text-cocoa/75">
-                      Download individual 1080×1920 portrait PNG cards or all cards together.
+                      Download individual 1080×1920 portrait PNG cards or all cards together in one ZIP.
                     </p>
                   </div>
 
@@ -421,7 +428,7 @@ export default function SantaSyncMemoriesSection({
                       onClick={() => void handleDownloadAll()}
                       className="pill-btn text-xs disabled:opacity-60"
                     >
-                      {downloadingAll ? 'Exporting PNGs...' : 'Download All Cards (PNG)'}
+                      {downloadingAll ? 'Preparing ZIP...' : 'Download All Cards (ZIP)'}
                     </button>
                   )}
                 </div>

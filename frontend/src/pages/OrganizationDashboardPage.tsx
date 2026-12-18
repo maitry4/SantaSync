@@ -8,10 +8,14 @@ import {
   type DeliveryAddressInput,
   type WishStatus,
   type Wishlist,
+  type WishlistStatusCounts,
 } from '../lib/api'
 import { formatCurrency, formatDate } from '../lib/format'
 
 const MAX_WISHES = 100
+const PAGE_SIZE = 6
+
+type OrgTab = 'add' | 'wishes' | 'address'
 
 const STATUS_BADGE: Record<WishStatus, string> = {
   available: 'bg-emerald-100 text-emerald-800',
@@ -19,13 +23,20 @@ const STATUS_BADGE: Record<WishStatus, string> = {
   fulfilled: 'bg-cocoa/15 text-cocoa',
 }
 
+const EMPTY_COUNTS: WishlistStatusCounts = {
+  all: 0,
+  available: 0,
+  claimed: 0,
+  fulfilled: 0,
+}
+
 export default function OrganizationDashboardPage() {
+  const [activeTab, setActiveTab] = useState<OrgTab>('add')
+
+  // Add Wish state
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [approximatePrice, setApproximatePrice] = useState('1000')
-  const [wishAddress, setWishAddress] = useState<DeliveryAddressInput>({
-    ...EMPTY_DELIVERY_ADDRESS,
-  })
   const [addressDetails, setAddressDetails] = useState('')
   const [imageFile, setImageFile] = useState<File | null>(null)
   const [fileInputKey, setFileInputKey] = useState(0)
@@ -35,6 +46,7 @@ export default function OrganizationDashboardPage() {
     ...EMPTY_DELIVERY_ADDRESS,
   })
   const [hasOrgSavedAddress, setHasOrgSavedAddress] = useState(false)
+  const [loadingOrgAddr, setLoadingOrgAddr] = useState(true)
   const [savingOrgAddr, setSavingOrgAddr] = useState(false)
   const [orgAddrMsg, setOrgAddrMsg] = useState<string | null>(null)
   const [orgAddrErr, setOrgAddrErr] = useState<string | null>(null)
@@ -43,7 +55,12 @@ export default function OrganizationDashboardPage() {
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
+  // Paginated Wishes state
   const [wishlists, setWishlists] = useState<Wishlist[]>([])
+  const [counts, setCounts] = useState<WishlistStatusCounts>(EMPTY_COUNTS)
+  const [page, setPage] = useState(1)
+  const [totalPages, setTotalPages] = useState(1)
+  const [totalWishes, setTotalWishes] = useState(0)
   const [loadingList, setLoadingList] = useState(true)
   const [statusFilter, setStatusFilter] = useState<'all' | WishStatus>('all')
 
@@ -52,7 +69,6 @@ export default function OrganizationDashboardPage() {
   const [editTitle, setEditTitle] = useState('')
   const [editDesc, setEditDesc] = useState('')
   const [editPrice, setEditPrice] = useState('')
-  const [editAddress, setEditAddress] = useState('')
   const [editWishAddress, setEditWishAddress] = useState<DeliveryAddressInput>({
     ...EMPTY_DELIVERY_ADDRESS,
   })
@@ -67,76 +83,93 @@ export default function OrganizationDashboardPage() {
   } | null>(null)
   const [actionBusyId, setActionBusyId] = useState<string | null>(null)
 
-  const loadWishlists = useCallback(async () => {
-    setLoadingList(true)
-    try {
-      const data = await api.getOrganizationWishlists()
-      setWishlists(data)
-    } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : 'Failed to load wishlists.')
-    } finally {
-      setLoadingList(false)
-    }
-  }, [])
+  const loadWishlists = useCallback(
+    async (targetPage: number = page, targetFilter: 'all' | WishStatus = statusFilter) => {
+      setLoadingList(true)
+      try {
+        const data = await api.getOrganizationWishlistsPaginated({
+          status: targetFilter === 'all' ? undefined : targetFilter,
+          page: targetPage,
+          pageSize: PAGE_SIZE,
+        })
+        setWishlists(data.items)
+        setCounts(data.counts)
+        setPage(data.page)
+        setTotalPages(data.total_pages)
+        setTotalWishes(data.total)
+      } catch (err) {
+        setErrorMsg(err instanceof ApiError ? err.message : 'Failed to load wishlists.')
+      } finally {
+        setLoadingList(false)
+      }
+    },
+    [page, statusFilter],
+  )
 
   useEffect(() => {
-    void loadWishlists()
+    void loadWishlists(1, 'all')
     void (async () => {
+      setLoadingOrgAddr(true)
       try {
         const saved = await api.getMyDeliveryAddress()
         if (saved) {
-          const mapped: DeliveryAddressInput = {
+          setOrgSavedAddress({
             recipient_name: saved.recipient_name,
             address_line1: saved.address_line1,
-            area_locality: saved.area_locality,
-            city: saved.city,
-            state: saved.state,
-            postal_code: saved.postal_code,
-            country: saved.country,
-            landmark: saved.landmark ?? '',
             phone: saved.phone,
-            place_id: saved.place_id ?? null,
-            formatted_address: saved.formatted_address ?? null,
-            latitude: saved.latitude ?? null,
-            longitude: saved.longitude ?? null,
-          }
-          setOrgSavedAddress(mapped)
-          setWishAddress(mapped)
+          })
           setHasOrgSavedAddress(true)
         }
       } catch {
         // Ignore if no saved address yet
+      } finally {
+        setLoadingOrgAddr(false)
       }
     })()
-  }, [loadWishlists])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const validateAddressFields = (addr: DeliveryAddressInput): string | null => {
+    if (addr.address_line1.trim().length < 3) {
+      return 'Detailed Address must be at least 3 characters.'
+    }
+    const digits = addr.phone.replace(/\D/g, '')
+    if (digits.length < 6) {
+      return 'Phone Number must contain at least 6 digits.'
+    }
+    if (addr.recipient_name.trim().length < 2) {
+      return 'Full Name must be at least 2 characters.'
+    }
+    return null
+  }
 
   const handleSaveOrgAddress = async (e: FormEvent) => {
     e.preventDefault()
     setOrgAddrMsg(null)
     setOrgAddrErr(null)
+
+    const validationError = validateAddressFields(orgSavedAddress)
+    if (validationError) {
+      setOrgAddrErr(validationError)
+      return
+    }
+
     setSavingOrgAddr(true)
     try {
-      const saved = await api.saveMyDeliveryAddress(orgSavedAddress)
-      const mapped: DeliveryAddressInput = {
+      const saved = await api.saveMyDeliveryAddress({
+        recipient_name: orgSavedAddress.recipient_name.trim(),
+        address_line1: orgSavedAddress.address_line1.trim(),
+        phone: orgSavedAddress.phone.trim(),
+      })
+      setOrgSavedAddress({
         recipient_name: saved.recipient_name,
         address_line1: saved.address_line1,
-        area_locality: saved.area_locality,
-        city: saved.city,
-        state: saved.state,
-        postal_code: saved.postal_code,
-        country: saved.country,
-        landmark: saved.landmark ?? '',
         phone: saved.phone,
-        place_id: saved.place_id ?? null,
-        formatted_address: saved.formatted_address ?? null,
-        latitude: saved.latitude ?? null,
-        longitude: saved.longitude ?? null,
-      }
-      setOrgSavedAddress(mapped)
+      })
       setHasOrgSavedAddress(true)
-      setOrgAddrMsg('Organization delivery address saved.')
+      setOrgAddrMsg('Organization address saved! New wishes will use this address automatically.')
     } catch (err) {
-      setOrgAddrErr(err instanceof ApiError ? err.message : 'Failed to save delivery address.')
+      setOrgAddrErr(err instanceof ApiError ? err.message : 'Failed to save organization address.')
     } finally {
       setSavingOrgAddr(false)
     }
@@ -152,6 +185,11 @@ export default function OrganizationDashboardPage() {
     setSuccessMsg(null)
     setErrorMsg(null)
 
+    if (!hasOrgSavedAddress) {
+      setErrorMsg('Please save your organization address in the "Add / Edit Address" tab first.')
+      return
+    }
+
     const priceNum = Number(approximatePrice)
     if (!Number.isFinite(priceNum) || priceNum <= 0) {
       setErrorMsg('Approximate price must be a positive amount in INR.')
@@ -166,21 +204,9 @@ export default function OrganizationDashboardPage() {
         formData.append('description', description.trim())
       }
       formData.append('approximate_price', String(priceNum))
-      formData.append('recipient_name', wishAddress.recipient_name.trim())
-      formData.append('address_line1', wishAddress.address_line1.trim())
-      formData.append('area_locality', wishAddress.area_locality.trim())
-      formData.append('location_city', wishAddress.city.trim())
-      formData.append('location_state', wishAddress.state.trim())
-      formData.append('postal_code', wishAddress.postal_code.trim())
-      formData.append('location_country', wishAddress.country.trim())
-      if (wishAddress.landmark?.trim()) {
-        formData.append('landmark', wishAddress.landmark.trim())
-      }
-      formData.append('contact_phone', wishAddress.phone.trim())
-      if (wishAddress.place_id) formData.append('location_place_id', wishAddress.place_id)
-      if (wishAddress.formatted_address) formData.append('location_formatted', wishAddress.formatted_address)
-      if (wishAddress.latitude != null) formData.append('location_latitude', String(wishAddress.latitude))
-      if (wishAddress.longitude != null) formData.append('location_longitude', String(wishAddress.longitude))
+      formData.append('recipient_name', orgSavedAddress.recipient_name.trim())
+      formData.append('address_line1', orgSavedAddress.address_line1.trim())
+      formData.append('contact_phone', orgSavedAddress.phone.trim())
       if (addressDetails.trim()) {
         formData.append('address_details', addressDetails.trim())
       }
@@ -196,7 +222,7 @@ export default function OrganizationDashboardPage() {
       setAddressDetails('')
       setImageFile(null)
       setFileInputKey((k) => k + 1)
-      await loadWishlists()
+      await loadWishlists(1, statusFilter)
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Failed to submit wish.')
     } finally {
@@ -209,22 +235,11 @@ export default function OrganizationDashboardPage() {
     setEditTitle(wish.title)
     setEditDesc(wish.description ?? '')
     setEditPrice(String(wish.approximate_price))
-    setEditAddress(wish.address)
     setEditAddressDetails(wish.address_details ?? '')
     setEditWishAddress({
-      recipient_name: wish.recipient_name ?? '',
-      address_line1: wish.address_line1 ?? '',
-      area_locality: wish.area_locality ?? '',
-      city: wish.city ?? '',
-      state: wish.state ?? '',
-      postal_code: wish.postal_code ?? '',
-      country: wish.country ?? 'India',
-      landmark: wish.landmark ?? '',
-      phone: wish.contact_phone ?? '',
-      place_id: wish.location_place_id ?? null,
-      formatted_address: wish.location_formatted ?? null,
-      latitude: wish.latitude ?? null,
-      longitude: wish.longitude ?? null,
+      recipient_name: wish.recipient_name ?? orgSavedAddress.recipient_name ?? '',
+      address_line1: wish.address_line1 ?? wish.address ?? '',
+      phone: wish.contact_phone ?? orgSavedAddress.phone ?? '',
     })
     setEditImage(null)
     setErrorMsg(null)
@@ -239,6 +254,11 @@ export default function OrganizationDashboardPage() {
       setErrorMsg('Approximate price must be greater than zero.')
       return
     }
+    const addrError = validateAddressFields(editWishAddress)
+    if (addrError) {
+      setErrorMsg(addrError)
+      return
+    }
 
     setSavingEdit(true)
     try {
@@ -246,41 +266,25 @@ export default function OrganizationDashboardPage() {
       formData.append('title', editTitle.trim())
       formData.append('description', editDesc.trim())
       formData.append('approximate_price', String(priceNum))
-      const composedEditAddress =
-        editWishAddress.address_line1.trim() && editWishAddress.city.trim()
-          ? [
-              editWishAddress.recipient_name.trim(),
-              editWishAddress.address_line1.trim(),
-              editWishAddress.area_locality.trim(),
-              editWishAddress.city.trim(),
-              `${editWishAddress.state.trim()} ${editWishAddress.postal_code.trim()}`.trim(),
-              editWishAddress.country.trim(),
-            ]
-              .filter(Boolean)
-              .join(', ')
-          : editAddress.trim()
+      const composedEditAddress = [
+        editWishAddress.recipient_name.trim(),
+        editWishAddress.address_line1.trim(),
+        editWishAddress.phone.trim() ? `Phone: ${editWishAddress.phone.trim()}` : '',
+      ]
+        .filter(Boolean)
+        .join(', ')
       formData.append('address', composedEditAddress)
       formData.append('address_details', editAddressDetails.trim())
-      if (editWishAddress.recipient_name.trim()) formData.append('recipient_name', editWishAddress.recipient_name.trim())
-      if (editWishAddress.address_line1.trim()) formData.append('address_line1', editWishAddress.address_line1.trim())
-      if (editWishAddress.area_locality.trim()) formData.append('area_locality', editWishAddress.area_locality.trim())
-      if (editWishAddress.city.trim()) formData.append('location_city', editWishAddress.city.trim())
-      if (editWishAddress.state.trim()) formData.append('location_state', editWishAddress.state.trim())
-      if (editWishAddress.postal_code.trim()) formData.append('postal_code', editWishAddress.postal_code.trim())
-      if (editWishAddress.country.trim()) formData.append('location_country', editWishAddress.country.trim())
-      formData.append('landmark', editWishAddress.landmark?.trim() ?? '')
-      if (editWishAddress.phone.trim()) formData.append('contact_phone', editWishAddress.phone.trim())
-      if (editWishAddress.place_id) formData.append('location_place_id', editWishAddress.place_id)
-      if (editWishAddress.formatted_address) formData.append('location_formatted', editWishAddress.formatted_address)
-      if (editWishAddress.latitude != null) formData.append('location_latitude', String(editWishAddress.latitude))
-      if (editWishAddress.longitude != null) formData.append('location_longitude', String(editWishAddress.longitude))
+      formData.append('recipient_name', editWishAddress.recipient_name.trim())
+      formData.append('address_line1', editWishAddress.address_line1.trim())
+      formData.append('contact_phone', editWishAddress.phone.trim())
       if (editImage) {
         formData.append('image', editImage)
       }
       await api.updateOrganizationWish(wishId, formData)
       setEditingId(null)
       setSuccessMsg('Wish updated successfully.')
-      await loadWishlists()
+      await loadWishlists(page, statusFilter)
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Failed to update wish.')
     } finally {
@@ -306,7 +310,7 @@ export default function OrganizationDashboardPage() {
         setSuccessMsg(`Marked "${wish.title}" as not received. It is now available again.`)
       }
       setConfirmAction(null)
-      await loadWishlists()
+      await loadWishlists(page, statusFilter)
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Action failed.')
       setConfirmAction(null)
@@ -315,26 +319,63 @@ export default function OrganizationDashboardPage() {
     }
   }
 
-  const limitReached = wishlists.length >= MAX_WISHES
-  const counts = {
-    all: wishlists.length,
-    available: wishlists.filter((w) => w.status === 'available').length,
-    claimed: wishlists.filter((w) => w.status === 'claimed').length,
-    fulfilled: wishlists.filter((w) => w.status === 'fulfilled').length,
+  const handleFilterChange = (nextFilter: 'all' | WishStatus) => {
+    setStatusFilter(nextFilter)
+    setPage(1)
+    void loadWishlists(1, nextFilter)
   }
-  const filteredWishes =
-    statusFilter === 'all' ? wishlists : wishlists.filter((w) => w.status === statusFilter)
+
+  const handlePageChange = (nextPage: number) => {
+    if (nextPage < 1 || nextPage > totalPages) return
+    setPage(nextPage)
+    void loadWishlists(nextPage, statusFilter)
+  }
+
+  const limitReached = counts.all >= MAX_WISHES
+
+  const tabs: { id: OrgTab; label: string }[] = [
+    { id: 'add', label: 'Add Wish' },
+    { id: 'wishes', label: `View Organization Wishes (${counts.all})` },
+    { id: 'address', label: 'Add / Edit Address' },
+  ]
 
   return (
     <DashboardLayout
       title="Organization Dashboard"
-      subtitle="Publish wish requests, track claimed deliveries, and confirm when items arrive."
+      subtitle="Publish wish requests, track claimed deliveries, and manage your organization address."
     >
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_1.15fr]">
-        {/* Add Wish Form */}
+      {/* Three-Tab Navigation */}
+      <div
+        role="tablist"
+        aria-label="Organization dashboard sections"
+        className="mb-6 flex flex-wrap gap-2 rounded-2xl bg-cream/80 p-2 shadow-sm"
+      >
+        {tabs.map((tab) => {
+          const isActive = activeTab === tab.id
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => setActiveTab(tab.id)}
+              className={`rounded-xl px-4 py-2.5 font-display text-sm font-bold transition-colors ${
+                isActive
+                  ? 'bg-xmasred text-cream shadow-sm'
+                  : 'text-cocoa hover:bg-parchment/80 hover:text-xmasred'
+              }`}
+            >
+              {tab.label}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Tab 1: Add Wish */}
+      {activeTab === 'add' && (
         <section
           aria-labelledby="wishlist-form-title"
-          className="self-start rounded-3xl bg-cream p-6 shadow-md md:p-8"
+          className="mx-auto max-w-2xl rounded-3xl bg-cream p-6 shadow-md md:p-8"
           style={{ boxShadow: '0 8px 18px rgba(90, 50, 30, 0.14)' }}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -342,12 +383,12 @@ export default function OrganizationDashboardPage() {
               Add a Wish Request
             </h2>
             <span className="rounded-full bg-gold/25 px-3 py-1 font-display text-xs font-bold text-cocoa">
-              {wishlists.length} / {MAX_WISHES} wishes
+              {counts.all} / {MAX_WISHES} wishes
             </span>
           </div>
           <p className="mt-1 text-sm text-cocoa/80">
-            Describe the requested item and delivery logistics only. Never include children’s names,
-            photographs, or personal details of beneficiaries.
+            Describe the requested item only. Never include children’s names, photographs, or personal
+            details of beneficiaries.
           </p>
 
           {successMsg && (
@@ -359,6 +400,47 @@ export default function OrganizationDashboardPage() {
           {errorMsg && (
             <div className="mt-4 rounded-2xl border border-xmasred/40 bg-xmasred/10 px-4 py-3 text-sm font-bold text-xmasdeep">
               {errorMsg}
+            </div>
+          )}
+
+          {!loadingOrgAddr && !hasOrgSavedAddress && (
+            <div className="mt-5 rounded-2xl border border-gold bg-gold/15 p-4 text-sm text-cocoa">
+              <p className="font-display font-bold">Organization Address Required</p>
+              <p className="mt-1">
+                Save your organization’s delivery address once in <strong>Add / Edit Address</strong> so it
+                can be attached automatically to every wish you publish.
+              </p>
+              <button
+                type="button"
+                onClick={() => setActiveTab('address')}
+                className="mt-3 rounded-full bg-xmasred px-4 py-1.5 font-display text-xs font-bold text-cream hover:bg-xmasdeep"
+              >
+                Go to Add / Edit Address →
+              </button>
+            </div>
+          )}
+
+          {hasOrgSavedAddress && (
+            <div className="mt-5 rounded-2xl border border-cocoa/15 bg-parchment/60 p-4 text-xs text-cocoa">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-display text-sm font-bold text-cocoa">
+                  Using Saved Organization Address
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('address')}
+                  className="font-display text-xs font-bold text-xmasred hover:underline"
+                >
+                  Edit Address
+                </button>
+              </div>
+              <p className="mt-1.5 text-cocoa/85">
+                <strong>Contact:</strong> {orgSavedAddress.recipient_name} ·{' '}
+                <strong>Phone:</strong> {orgSavedAddress.phone}
+              </p>
+              <p className="mt-0.5 text-cocoa/85">
+                <strong>Address:</strong> {orgSavedAddress.address_line1}
+              </p>
             </div>
           )}
 
@@ -416,28 +498,6 @@ export default function OrganizationDashboardPage() {
                 />
               </div>
 
-              <div className="rounded-2xl border border-cocoa/10 bg-parchment/50 p-4">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-display text-sm font-bold text-cocoa">
-                    Wish Delivery Address
-                  </p>
-                  {hasOrgSavedAddress && (
-                    <button
-                      type="button"
-                      onClick={() => setWishAddress(orgSavedAddress)}
-                      className="rounded-full border border-cocoa/20 bg-white px-3 py-1 font-display text-xs font-bold text-cocoa hover:border-xmasred hover:text-xmasred"
-                    >
-                      Use Saved Org Address
-                    </button>
-                  )}
-                </div>
-                <DeliveryAddressForm
-                  idPrefix="wish-addr"
-                  value={wishAddress}
-                  onChange={setWishAddress}
-                />
-              </div>
-
               <div>
                 <label htmlFor="wishlist-address-details" className="block font-display text-sm font-bold text-cocoa">
                   Additional Delivery Instructions{' '}
@@ -449,7 +509,7 @@ export default function OrganizationDashboardPage() {
                   maxLength={500}
                   value={addressDetails}
                   onChange={(e) => setAddressDetails(e.target.value)}
-                  placeholder="e.g. Gate 2, Near Central Park, PIN 560038, Drop at reception"
+                  placeholder="e.g. Gate 2, Drop at reception between 10 AM and 6 PM"
                   className="mt-1 w-full rounded-xl border border-cocoa/20 bg-white px-3.5 py-2.5 text-base text-cocoa focus:border-xmasred focus:outline-none"
                 />
               </div>
@@ -472,26 +532,32 @@ export default function OrganizationDashboardPage() {
               </div>
 
               <div className="pt-2">
-                <button type="submit" disabled={submitting} className="pill-btn disabled:opacity-60">
+                <button
+                  type="submit"
+                  disabled={submitting || !hasOrgSavedAddress}
+                  className="pill-btn disabled:cursor-not-allowed disabled:opacity-60"
+                >
                   {submitting ? 'Publishing...' : 'Publish Wish'}
                 </button>
               </div>
             </form>
           )}
         </section>
+      )}
 
-        {/* Submitted Wishes & Delivery Tracking */}
+      {/* Tab 2: View Organization Wishes */}
+      {activeTab === 'wishes' && (
         <section aria-labelledby="submitted-wishlists-title" className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 id="submitted-wishlists-title" className="font-display text-2xl font-bold text-cocoa">
-              Your Wishes
+              Organization Wishes
             </h2>
             <div className="flex flex-wrap gap-1.5">
               {(['all', 'available', 'claimed', 'fulfilled'] as const).map((tab) => (
                 <button
                   key={tab}
                   type="button"
-                  onClick={() => setStatusFilter(tab)}
+                  onClick={() => handleFilterChange(tab)}
                   className={`rounded-full px-3 py-1 font-display text-xs font-bold capitalize transition-colors ${
                     statusFilter === tab
                       ? 'bg-xmasred text-cream'
@@ -503,6 +569,18 @@ export default function OrganizationDashboardPage() {
               ))}
             </div>
           </div>
+
+          {successMsg && (
+            <div className="rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-900">
+              {successMsg}
+            </div>
+          )}
+
+          {errorMsg && (
+            <div className="rounded-2xl border border-xmasred/40 bg-xmasred/10 px-4 py-3 text-sm font-bold text-xmasdeep">
+              {errorMsg}
+            </div>
+          )}
 
           {confirmAction && (
             <div className="rounded-2xl border-2 border-xmasred bg-white p-5 shadow-md">
@@ -544,229 +622,262 @@ export default function OrganizationDashboardPage() {
             <div className="rounded-3xl bg-cream p-6 text-cocoa/80 shadow-sm">
               Loading your wishes...
             </div>
-          ) : filteredWishes.length === 0 ? (
+          ) : wishlists.length === 0 ? (
             <div className="rounded-3xl bg-cream p-6 text-cocoa/80 shadow-sm">
               No wishes in this view yet.
             </div>
           ) : (
-            filteredWishes.map((item) => (
-              <article
-                key={item.id}
-                className="overflow-hidden rounded-3xl bg-cream p-5 shadow-md"
-                style={{ boxShadow: '0 6px 14px rgba(90, 50, 30, 0.12)' }}
-              >
-                {editingId === item.id ? (
-                  <div className="space-y-3">
-                    <p className="font-display text-sm font-bold text-xmasred">Edit Wish</p>
-                    <input
-                      type="text"
-                      value={editTitle}
-                      onChange={(e) => setEditTitle(e.target.value)}
-                      className="w-full rounded-xl border border-cocoa/20 bg-white px-3 py-2 text-sm text-cocoa"
-                      placeholder="Item name"
-                    />
-                    <input
-                      type="number"
-                      min="1"
-                      value={editPrice}
-                      onChange={(e) => setEditPrice(e.target.value)}
-                      className="w-full rounded-xl border border-cocoa/20 bg-white px-3 py-2 text-sm text-cocoa"
-                      placeholder="Approximate price (INR)"
-                    />
-                    <textarea
-                      rows={2}
-                      value={editDesc}
-                      onChange={(e) => setEditDesc(e.target.value)}
-                      className="w-full rounded-xl border border-cocoa/20 bg-white px-3 py-2 text-sm text-cocoa"
-                      placeholder="Description (optional)"
-                    />
-                    <DeliveryAddressForm
-                      idPrefix={`edit-wish-${item.id}`}
-                      value={editWishAddress}
-                      onChange={setEditWishAddress}
-                      showLocationSearch={false}
-                    />
-                    <input
-                      type="text"
-                      value={editAddressDetails}
-                      onChange={(e) => setEditAddressDetails(e.target.value)}
-                      className="w-full rounded-xl border border-cocoa/20 bg-white px-3 py-2 text-sm text-cocoa"
-                      placeholder="Additional delivery instructions (optional)"
-                    />
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      onChange={(e) => setEditImage(e.target.files?.[0] ?? null)}
-                      className="block w-full text-xs text-cocoa"
-                    />
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        disabled={savingEdit}
-                        onClick={() => handleSaveEdit(item.id)}
-                        className="rounded-full bg-xmasred px-4 py-1.5 font-display text-xs font-bold text-cream"
-                      >
-                        {savingEdit ? 'Saving...' : 'Save Changes'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingId(null)}
-                        className="rounded-full border border-cocoa/20 px-4 py-1.5 font-display text-xs font-bold text-cocoa"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-4 sm:flex-row">
-                    {item.image_path && (
-                      <img
-                        src={`${API_BASE_URL}${item.image_path}`}
-                        alt={item.title}
-                        className="h-28 w-28 shrink-0 rounded-2xl object-cover"
+            <div className="space-y-4">
+              {wishlists.map((item) => (
+                <article
+                  key={item.id}
+                  className="overflow-hidden rounded-3xl bg-cream p-5 shadow-md"
+                  style={{ boxShadow: '0 6px 14px rgba(90, 50, 30, 0.12)' }}
+                >
+                  {editingId === item.id ? (
+                    <div className="space-y-3">
+                      <p className="font-display text-sm font-bold text-xmasred">Edit Wish</p>
+                      <input
+                        type="text"
+                        value={editTitle}
+                        onChange={(e) => setEditTitle(e.target.value)}
+                        className="w-full rounded-xl border border-cocoa/20 bg-white px-3 py-2 text-sm text-cocoa"
+                        placeholder="Item name"
                       />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 font-display text-xs font-bold uppercase ${
-                            STATUS_BADGE[item.status]
-                          }`}
+                      <input
+                        type="number"
+                        min="1"
+                        value={editPrice}
+                        onChange={(e) => setEditPrice(e.target.value)}
+                        className="w-full rounded-xl border border-cocoa/20 bg-white px-3 py-2 text-sm text-cocoa"
+                        placeholder="Approximate price (INR)"
+                      />
+                      <textarea
+                        rows={2}
+                        value={editDesc}
+                        onChange={(e) => setEditDesc(e.target.value)}
+                        className="w-full rounded-xl border border-cocoa/20 bg-white px-3 py-2 text-sm text-cocoa"
+                        placeholder="Description (optional)"
+                      />
+                      <DeliveryAddressForm
+                        idPrefix={`edit-wish-${item.id}`}
+                        variant="organization"
+                        value={editWishAddress}
+                        onChange={setEditWishAddress}
+                      />
+                      <input
+                        type="text"
+                        value={editAddressDetails}
+                        onChange={(e) => setEditAddressDetails(e.target.value)}
+                        className="w-full rounded-xl border border-cocoa/20 bg-white px-3 py-2 text-sm text-cocoa"
+                        placeholder="Additional delivery instructions (optional)"
+                      />
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={(e) => setEditImage(e.target.files?.[0] ?? null)}
+                        className="block w-full text-xs text-cocoa"
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={savingEdit}
+                          onClick={() => handleSaveEdit(item.id)}
+                          className="rounded-full bg-xmasred px-4 py-1.5 font-display text-xs font-bold text-cream"
                         >
-                          {item.status}
-                        </span>
-                        <span className="font-display text-sm font-bold text-xmasred">
-                          {formatCurrency(item.approximate_price, 'INR')}
-                        </span>
+                          {savingEdit ? 'Saving...' : 'Save Changes'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingId(null)}
+                          className="rounded-full border border-cocoa/20 px-4 py-1.5 font-display text-xs font-bold text-cocoa"
+                        >
+                          Cancel
+                        </button>
                       </div>
-
-                      <h3 className="mt-1.5 font-display text-lg font-bold text-cocoa">{item.title}</h3>
-                      {item.description && <p className="mt-1 text-sm text-cocoa/85">{item.description}</p>}
-                      <p className="mt-2 text-xs text-cocoa/75">
-                        <strong>Delivery Address:</strong> {item.address}
-                      </p>
-                      {item.address_details && (
-                        <p className="mt-1 text-xs text-cocoa/70">
-                          <strong>Address Details:</strong> {item.address_details}
-                        </p>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-4 sm:flex-row">
+                      {item.image_path && (
+                        <img
+                          src={`${API_BASE_URL}${item.image_path}`}
+                          alt={item.title}
+                          className="h-28 w-28 shrink-0 rounded-2xl object-cover"
+                        />
                       )}
-                      {(item.city || item.state || item.country) && (
-                        <p className="mt-1 text-xs text-cocoa/70">
-                          <strong>City / Region:</strong>{' '}
-                          {[item.city, item.state, item.country].filter(Boolean).join(', ')}
-                        </p>
-                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 font-display text-xs font-bold uppercase ${
+                              STATUS_BADGE[item.status]
+                            }`}
+                          >
+                            {item.status}
+                          </span>
+                          <span className="font-display text-sm font-bold text-xmasred">
+                            {formatCurrency(item.approximate_price, 'INR')}
+                          </span>
+                        </div>
 
-                      {item.status === 'claimed' && (
-                        <div className="mt-3 rounded-2xl border border-gold/60 bg-white/80 p-3 text-xs text-cocoa">
-                          <p className="font-display font-bold text-cocoa">
-                            Claimed by: {item.claimed_by_name ?? 'A SantaSync Supporter'}
-                            {item.claimed_by_email ? ` (${item.claimed_by_email})` : ''}
+                        <h3 className="mt-1.5 font-display text-lg font-bold text-cocoa">{item.title}</h3>
+                        {item.description && <p className="mt-1 text-sm text-cocoa/85">{item.description}</p>}
+                        <p className="mt-2 text-xs text-cocoa/75">
+                          <strong>Delivery Address:</strong> {item.address}
+                        </p>
+                        {item.address_details && (
+                          <p className="mt-1 text-xs text-cocoa/70">
+                            <strong>Delivery Instructions:</strong> {item.address_details}
                           </p>
-                          {item.expected_delivery_date && (
-                            <p className="mt-1">
-                              <strong>Expected Delivery:</strong> {formatDate(item.expected_delivery_date)}
-                              {item.expected_delivery_time ? ` · ${item.expected_delivery_time}` : ''}
+                        )}
+
+                        {item.status === 'claimed' && (
+                          <div className="mt-3 rounded-2xl border border-gold/60 bg-white/80 p-3 text-xs text-cocoa">
+                            <p className="font-display font-bold text-cocoa">
+                              Claimed by: {item.claimed_by_name ?? 'A SantaSync Supporter'}
+                              {item.claimed_by_email ? ` (${item.claimed_by_email})` : ''}
                             </p>
-                          )}
+                            {item.expected_delivery_date && (
+                              <p className="mt-1">
+                                <strong>Expected Delivery:</strong> {formatDate(item.expected_delivery_date)}
+                                {item.expected_delivery_time ? ` · ${item.expected_delivery_time}` : ''}
+                              </p>
+                            )}
+                            <div className="mt-3 flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setConfirmAction({ type: 'received', wish: item })}
+                                className="rounded-full bg-emerald-700 px-3.5 py-1.5 font-display text-xs font-bold text-white hover:bg-emerald-800"
+                              >
+                                Confirm Received
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmAction({ type: 'not_received', wish: item })}
+                                className="rounded-full border border-xmasred/40 bg-cream px-3.5 py-1.5 font-display text-xs font-bold text-xmasdeep hover:bg-xmasred hover:text-cream"
+                              >
+                                Not Received
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {item.status === 'fulfilled' && (
+                          <p className="mt-2 text-xs font-bold text-emerald-800">
+                            Fulfilled{item.claimed_by_name ? ` by ${item.claimed_by_name}` : ''}
+                            {item.fulfilled_at ? ` on ${new Date(item.fulfilled_at).toLocaleDateString()}` : ''}.
+                          </p>
+                        )}
+
+                        {item.status === 'available' && (
                           <div className="mt-3 flex flex-wrap gap-2">
                             <button
                               type="button"
-                              onClick={() => setConfirmAction({ type: 'received', wish: item })}
-                              className="rounded-full bg-emerald-700 px-3.5 py-1.5 font-display text-xs font-bold text-white hover:bg-emerald-800"
+                              onClick={() => startEdit(item)}
+                              className="rounded-full border border-cocoa/20 bg-white px-3.5 py-1 font-display text-xs font-bold text-cocoa hover:border-xmasred hover:text-xmasred"
                             >
-                              Confirm Received
+                              Edit
                             </button>
                             <button
                               type="button"
-                              onClick={() => setConfirmAction({ type: 'not_received', wish: item })}
-                              className="rounded-full border border-xmasred/40 bg-cream px-3.5 py-1.5 font-display text-xs font-bold text-xmasdeep hover:bg-xmasred hover:text-cream"
+                              onClick={() => setConfirmAction({ type: 'delete', wish: item })}
+                              className="rounded-full border border-xmasred/30 bg-white px-3.5 py-1 font-display text-xs font-bold text-xmasdeep hover:bg-xmasred hover:text-cream"
                             >
-                              Not Received
+                              Delete
                             </button>
                           </div>
-                        </div>
-                      )}
-
-                      {item.status === 'fulfilled' && (
-                        <p className="mt-2 text-xs font-bold text-emerald-800">
-                          Fulfilled{item.claimed_by_name ? ` by ${item.claimed_by_name}` : ''}
-                          {item.fulfilled_at ? ` on ${new Date(item.fulfilled_at).toLocaleDateString()}` : ''}.
-                        </p>
-                      )}
-
-                      {item.status === 'available' && (
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={() => startEdit(item)}
-                            className="rounded-full border border-cocoa/20 bg-white px-3.5 py-1 font-display text-xs font-bold text-cocoa hover:border-xmasred hover:text-xmasred"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmAction({ type: 'delete', wish: item })}
-                            className="rounded-full border border-xmasred/30 bg-white px-3.5 py-1 font-display text-xs font-bold text-xmasdeep hover:bg-xmasred hover:text-cream"
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      )}
+                        )}
+                      </div>
                     </div>
+                  )}
+                </article>
+              ))}
+
+              {/* Pagination */}
+              {totalPages > 1 && (
+                <nav
+                  aria-label="Organization wishes pagination"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-cream px-5 py-3 shadow-sm"
+                >
+                  <p className="text-xs font-bold text-cocoa/75">
+                    Page {page} of {totalPages} ({totalWishes} total)
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={page <= 1}
+                      onClick={() => handlePageChange(page - 1)}
+                      className="rounded-full border border-cocoa/20 bg-white px-4 py-1.5 font-display text-xs font-bold text-cocoa hover:border-xmasred hover:text-xmasred disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      ← Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={page >= totalPages}
+                      onClick={() => handlePageChange(page + 1)}
+                      className="rounded-full border border-cocoa/20 bg-white px-4 py-1.5 font-display text-xs font-bold text-cocoa hover:border-xmasred hover:text-xmasred disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      Next →
+                    </button>
                   </div>
-                )}
-              </article>
-            ))
+                </nav>
+              )}
+            </div>
           )}
         </section>
-      </div>
+      )}
 
-      {/* Organization Default Delivery Address */}
-      <section
-        aria-labelledby="org-saved-address-heading"
-        className="mt-10 rounded-3xl bg-cream p-6 shadow-md md:p-8"
-        style={{ boxShadow: '0 8px 18px rgba(90, 50, 30, 0.14)' }}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 id="org-saved-address-heading" className="font-display text-2xl font-bold text-cocoa">
-              Organization Delivery Address
-            </h2>
-            <p className="mt-1 text-sm text-cocoa/80">
-              Save your organization’s complete delivery address so it pre-fills new wish requests.
-              Full addresses are only revealed to supporters who claim a wish.
-            </p>
+      {/* Tab 3: Add / Edit Address */}
+      {activeTab === 'address' && (
+        <section
+          aria-labelledby="org-saved-address-heading"
+          className="mx-auto max-w-2xl rounded-3xl bg-cream p-6 shadow-md md:p-8"
+          style={{ boxShadow: '0 8px 18px rgba(90, 50, 30, 0.14)' }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 id="org-saved-address-heading" className="font-display text-2xl font-bold text-cocoa">
+                {hasOrgSavedAddress ? 'Edit Organization Address' : 'Add Organization Address'}
+              </h2>
+              <p className="mt-1 text-sm text-cocoa/80">
+                This address is used automatically for future wishes you publish. Full addresses are
+                only revealed to supporters who claim a wish.
+              </p>
+            </div>
+            {hasOrgSavedAddress && (
+              <span className="rounded-full bg-emerald-100 px-3 py-1 font-display text-xs font-bold text-emerald-800">
+                Saved
+              </span>
+            )}
           </div>
-          {hasOrgSavedAddress && (
-            <span className="rounded-full bg-emerald-100 px-3 py-1 font-display text-xs font-bold text-emerald-800">
-              Saved
-            </span>
+
+          {orgAddrMsg && (
+            <div className="mt-4 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-900">
+              {orgAddrMsg}
+            </div>
           )}
-        </div>
+          {orgAddrErr && (
+            <div className="mt-4 rounded-2xl border border-xmasred/40 bg-xmasred/10 px-4 py-3 text-sm font-bold text-xmasdeep">
+              {orgAddrErr}
+            </div>
+          )}
 
-        {orgAddrMsg && (
-          <div className="mt-4 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-900">
-            {orgAddrMsg}
+          <div className="mt-5">
+            {loadingOrgAddr ? (
+              <p className="text-sm text-cocoa/75">Loading saved address...</p>
+            ) : (
+              <DeliveryAddressForm
+                idPrefix="org-default-addr"
+                variant="organization"
+                value={orgSavedAddress}
+                onChange={setOrgSavedAddress}
+                onSubmit={handleSaveOrgAddress}
+                submitting={savingOrgAddr}
+                submitLabel={hasOrgSavedAddress ? 'Update Organization Address' : 'Save Organization Address'}
+              />
+            )}
           </div>
-        )}
-        {orgAddrErr && (
-          <div className="mt-4 rounded-2xl border border-xmasred/40 bg-xmasred/10 px-4 py-3 text-sm font-bold text-xmasdeep">
-            {orgAddrErr}
-          </div>
-        )}
-
-        <div className="mt-5">
-          <DeliveryAddressForm
-            idPrefix="org-default-addr"
-            value={orgSavedAddress}
-            onChange={setOrgSavedAddress}
-            onSubmit={handleSaveOrgAddress}
-            submitting={savingOrgAddr}
-            submitLabel={hasOrgSavedAddress ? 'Update Organization Address' : 'Save Organization Address'}
-          />
-        </div>
-      </section>
+        </section>
+      )}
     </DashboardLayout>
   )
 }

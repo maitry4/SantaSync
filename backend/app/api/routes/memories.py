@@ -1,7 +1,9 @@
 import uuid
 
 from fastapi import APIRouter, Depends, File, Response, UploadFile
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
 
 from app.api.deps import get_current_user
 from app.core.config import Settings, get_settings
@@ -103,4 +105,36 @@ def get_private_memory_photo(
         content=data,
         media_type=media_type,
         headers={"Cache-Control": "private, max-age=300"},
+    )
+
+
+@router.get("/download-zip")
+def download_all_memory_cards_zip(
+    event_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> StreamingResponse:
+    spooled, filename = memory_service.build_memory_cards_zip(
+        db=db,
+        event_id=event_id,
+        user_id=current_user.id,
+        settings=settings,
+    )
+
+    def _iter_chunks():
+        while True:
+            chunk = spooled.read(65536)
+            if not chunk:
+                break
+            yield chunk
+
+    return StreamingResponse(
+        _iter_chunks(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "private, no-store",
+        },
+        background=BackgroundTask(spooled.close),
     )

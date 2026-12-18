@@ -25,20 +25,21 @@ def format_full_delivery_address(
     *,
     recipient_name: str | None,
     address_line1: str,
-    area_locality: str | None,
-    city: str,
-    state: str,
-    postal_code: str,
-    country: str,
+    area_locality: str | None = None,
+    city: str | None = None,
+    state: str | None = None,
+    postal_code: str | None = None,
+    country: str | None = None,
     landmark: str | None = None,
     phone: str | None = None,
 ) -> str:
+    state_postal = " ".join(p for p in (state, postal_code) if p and p.strip())
     parts = [
         recipient_name,
         address_line1,
         area_locality,
         city,
-        f"{state} {postal_code}".strip(),
+        state_postal,
         country,
     ]
     base = ", ".join(p for p in parts if p and p.strip())
@@ -52,11 +53,11 @@ def format_full_delivery_address(
 class DeliveryAddressInput(BaseModel):
     recipient_name: str = Field(..., min_length=2, max_length=255)
     address_line1: str = Field(..., min_length=3, max_length=500)
-    area_locality: str = Field(..., min_length=2, max_length=255)
-    city: str = Field(..., min_length=2, max_length=120)
-    state: str = Field(..., min_length=2, max_length=120)
-    postal_code: str = Field(..., min_length=3, max_length=32)
-    country: str = Field(..., min_length=2, max_length=120)
+    area_locality: str | None = Field(default=None, max_length=255)
+    city: str | None = Field(default=None, max_length=120)
+    state: str | None = Field(default=None, max_length=120)
+    postal_code: str | None = Field(default=None, max_length=32)
+    country: str | None = Field(default=None, max_length=120)
     landmark: str | None = Field(default=None, max_length=255)
     phone: str = Field(..., min_length=6, max_length=32)
     place_id: str | None = Field(default=None, max_length=255)
@@ -67,39 +68,14 @@ class DeliveryAddressInput(BaseModel):
     @field_validator("recipient_name")
     @classmethod
     def validate_recipient(cls, v: str) -> str:
-        return _clean_required(v, "Full recipient name", 2)
+        return _clean_required(v, "Full name", 2)
 
     @field_validator("address_line1")
     @classmethod
     def validate_line1(cls, v: str) -> str:
-        return _clean_required(v, "House/flat/building and street address", 3)
+        return _clean_required(v, "Detailed address", 3)
 
-    @field_validator("area_locality")
-    @classmethod
-    def validate_area(cls, v: str) -> str:
-        return _clean_required(v, "Area/locality", 2)
-
-    @field_validator("city")
-    @classmethod
-    def validate_city(cls, v: str) -> str:
-        return _clean_required(v, "City", 2)
-
-    @field_validator("state")
-    @classmethod
-    def validate_state(cls, v: str) -> str:
-        return _clean_required(v, "State", 2)
-
-    @field_validator("postal_code")
-    @classmethod
-    def validate_postal(cls, v: str) -> str:
-        return _clean_required(v, "PIN/postal code", 3)
-
-    @field_validator("country")
-    @classmethod
-    def validate_country(cls, v: str) -> str:
-        return _clean_required(v, "Country", 2)
-
-    @field_validator("landmark", "formatted_address")
+    @field_validator("area_locality", "city", "state", "postal_code", "country", "landmark", "formatted_address")
     @classmethod
     def clean_opt(cls, v: str | None) -> str | None:
         return _clean_optional(v)
@@ -134,11 +110,11 @@ class DeliveryAddressOut(BaseModel):
     user_id: uuid.UUID
     recipient_name: str
     address_line1: str
-    area_locality: str
-    city: str
-    state: str
-    postal_code: str
-    country: str
+    area_locality: str | None = None
+    city: str | None = None
+    state: str | None = None
+    postal_code: str | None = None
+    country: str | None = None
     landmark: str | None = None
     phone: str
     place_id: str | None = None

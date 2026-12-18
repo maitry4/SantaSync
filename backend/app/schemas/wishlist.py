@@ -105,3 +105,27 @@ class UserClaimedWishOut(BaseModel):
     expected_delivery_time: str | None
     claimed_at: datetime | None
     fulfilled_at: datetime | None
+
+
+class WishlistStatusCounts(BaseModel):
+    all: int
+    available: int
+    claimed: int
+    fulfilled: int
+
+
+class PaginatedWishlistsOut(BaseModel):
+    items: list[WishlistOut]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    counts: WishlistStatusCounts
+
+
+class PaginatedPublicWishesOut(BaseModel):
+    items: list[PublicWishOut]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int

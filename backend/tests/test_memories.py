@@ -10,6 +10,7 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.db.session import SessionLocal
 from app.main import app
+from app.models.delivery_address import DeliveryAddress
 from app.models.secret_santa import EventParticipant, SecretSantaAssignment
 from app.models.user import User, UserRole
 from app.schemas.event import EventCreateRequest
@@ -26,6 +27,15 @@ def _create_user(name: str) -> User:
             role=UserRole.USER.value,
         )
         db.add(user)
+        db.flush()
+        db.add(
+            DeliveryAddress(
+                user_id=user.id,
+                recipient_name=name,
+                address_line1="789 North Pole Ave, Bengaluru",
+                phone="+91 98765 00003",
+            )
+        )
         db.commit()
         db.refresh(user)
         return user

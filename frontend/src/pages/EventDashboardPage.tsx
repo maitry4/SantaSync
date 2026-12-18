@@ -21,10 +21,20 @@ const STATUS_BADGE: Record<string, string> = {
   completed: 'bg-cocoa/15 text-cocoa',
 }
 
+type EventTab = 'assignment' | 'memories' | 'wishlist' | 'restrictions' | 'participants'
+
+function getDefaultTabForStatus(status: string): EventTab {
+  if (status === 'completed') return 'memories'
+  if (status === 'drawn') return 'assignment'
+  return 'wishlist'
+}
+
 export default function EventDashboardPage() {
   const { eventId = '' } = useParams<{ eventId: string }>()
   const { user } = useAuth()
   const navigate = useNavigate()
+
+  const [activeTab, setActiveTab] = useState<EventTab>('wishlist')
 
   const [event, setEvent] = useState<SecretSantaEvent | null>(null)
   const [participants, setParticipants] = useState<EventParticipant[]>([])
@@ -92,6 +102,16 @@ export default function EventDashboardPage() {
       } else {
         setAssignment(null)
       }
+      setActiveTab((prev) => {
+        const disabledInNewStatus =
+          (ev.status === 'open' && (prev === 'assignment' || prev === 'memories')) ||
+          (ev.status === 'drawn' && (prev === 'restrictions' || prev === 'memories')) ||
+          (ev.status === 'completed' && (prev === 'wishlist' || prev === 'restrictions'))
+        if (disabledInNewStatus || prev === 'wishlist') {
+          return getDefaultTabForStatus(ev.status)
+        }
+        return prev
+      })
     } catch (err) {
       setPageError(err instanceof ApiError ? err.message : 'Unable to load Secret Santa event.')
     } finally {
@@ -233,6 +253,7 @@ export default function EventDashboardPage() {
     try {
       const updated = await api.completeEvent(eventId)
       setEvent(updated)
+      setActiveTab('memories')
       setActionMsg(
         'Gift exchange marked as completed! SantaSync Memories is now open for participants to upload their photos.',
       )
@@ -544,13 +565,86 @@ export default function EventDashboardPage() {
             )}
           </section>
 
-          {/* Private Assignment Reveal (after draw) */}
-          {assignment && (
-            <section
-              aria-labelledby="assignment-heading"
-              className="rounded-3xl border-2 border-xmasred/30 bg-cream p-6 shadow-md md:p-8"
-              style={{ boxShadow: '0 8px 18px rgba(90, 50, 30, 0.14)' }}
-            >
+          {/* Event Content Tabs */}
+          {(() => {
+            const eventTabs: {
+              id: EventTab
+              label: string
+              disabled: boolean
+              disabledReason?: string
+            }[] = [
+              {
+                id: 'assignment',
+                label: 'My Assignment',
+                disabled: event.status === 'open',
+                disabledReason: 'Available after draw',
+              },
+              {
+                id: 'memories',
+                label: 'SantaSync Memories',
+                disabled: event.status !== 'completed',
+                disabledReason: 'Available after exchange',
+              },
+              {
+                id: 'wishlist',
+                label: 'My Wishlist',
+                disabled: event.status === 'completed',
+                disabledReason: 'Exchange completed',
+              },
+              {
+                id: 'restrictions',
+                label: 'Pairing Restrictions',
+                disabled: event.status !== 'open',
+                disabledReason: 'Locked after draw',
+              },
+              {
+                id: 'participants',
+                label: `Participants (${participants.length})`,
+                disabled: false,
+              },
+            ]
+
+            return (
+              <div className="space-y-6">
+                <div
+                  role="tablist"
+                  aria-label="Event sections"
+                  className="flex flex-wrap gap-2 rounded-2xl bg-cream/80 p-2 shadow-sm"
+                >
+                  {eventTabs.map((tab) => {
+                    const isActive = activeTab === tab.id && !tab.disabled
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        disabled={tab.disabled}
+                        title={tab.disabled ? tab.disabledReason : undefined}
+                        onClick={() => {
+                          if (!tab.disabled) setActiveTab(tab.id)
+                        }}
+                        className={`rounded-xl px-4 py-2.5 font-display text-sm font-bold transition-colors ${
+                          tab.disabled
+                            ? 'cursor-not-allowed bg-parchment/60 text-cocoa/40 line-through decoration-cocoa/30'
+                            : isActive
+                              ? 'bg-xmasred text-cream shadow-sm'
+                              : 'text-cocoa hover:bg-parchment/80 hover:text-xmasred'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {/* Tab: Private Assignment Reveal (after draw) */}
+                {activeTab === 'assignment' && assignment && (
+                  <section
+                    aria-labelledby="assignment-heading"
+                    className="rounded-3xl border-2 border-xmasred/30 bg-cream p-6 shadow-md md:p-8"
+                    style={{ boxShadow: '0 8px 18px rgba(90, 50, 30, 0.14)' }}
+                  >
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <p className="font-display text-xs font-bold uppercase tracking-wider text-xmasred">
@@ -645,24 +739,23 @@ export default function EventDashboardPage() {
                   </ul>
                 )}
               </div>
-            </section>
-          )}
+                  </section>
+                )}
 
-          {/* SantaSync Memories (after exchange is completed) */}
-          {event.status === 'completed' && (
-            <SantaSyncMemoriesSection
-              event={event}
-              onMemoryGenerated={() => void loadAll()}
-            />
-          )}
+                {/* Tab: SantaSync Memories (after exchange is completed) */}
+                {activeTab === 'memories' && event.status === 'completed' && (
+                  <SantaSyncMemoriesSection
+                    event={event}
+                    onMemoryGenerated={() => void loadAll()}
+                  />
+                )}
 
-          {/* Participants, Wishlist Editor, and Pairing Restrictions */}
-          <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
-            {/* My Private Wishlist */}
-            <section
-              className="rounded-3xl bg-cream p-6 shadow-md"
-              style={{ boxShadow: '0 8px 18px rgba(90, 50, 30, 0.14)' }}
-            >
+                {/* Tab: My Private Wishlist */}
+                {activeTab === 'wishlist' && event.status !== 'completed' && (
+                  <section
+                    className="rounded-3xl bg-cream p-6 shadow-md md:p-8"
+                    style={{ boxShadow: '0 8px 18px rgba(90, 50, 30, 0.14)' }}
+                  >
               <h2 className="font-display text-xl font-bold text-cocoa">My Private Wishlist</h2>
               <p className="mt-1 text-sm text-cocoa/75">
                 Only visible to you and the person assigned to gift you.
@@ -797,15 +890,15 @@ export default function EventDashboardPage() {
                   </button>
                 </form>
               )}
-            </section>
+                  </section>
+                )}
 
-            {/* Right Column: Pairing Restrictions + Participants */}
-            <div className="space-y-8">
-              {/* Pairing Restrictions */}
-              <section
-                className="rounded-3xl bg-cream p-6 shadow-md"
-                style={{ boxShadow: '0 8px 18px rgba(90, 50, 30, 0.14)' }}
-              >
+                {/* Tab: Pairing Restrictions */}
+                {activeTab === 'restrictions' && isOpen && (
+                  <section
+                    className="rounded-3xl bg-cream p-6 shadow-md md:p-8"
+                    style={{ boxShadow: '0 8px 18px rgba(90, 50, 30, 0.14)' }}
+                  >
                 <h2 className="font-display text-xl font-bold text-cocoa">Pairing Restrictions</h2>
                 <p className="mt-1 text-sm text-cocoa/75">
                   Select anyone you must NOT be assigned to (e.g. partner or family member).
@@ -868,13 +961,15 @@ export default function EventDashboardPage() {
                     </button>
                   </form>
                 )}
-              </section>
+                  </section>
+                )}
 
-              {/* Participant List */}
-              <section
-                className="rounded-3xl bg-cream p-6 shadow-md"
-                style={{ boxShadow: '0 8px 18px rgba(90, 50, 30, 0.14)' }}
-              >
+                {/* Tab: Participant List */}
+                {activeTab === 'participants' && (
+                  <section
+                    className="rounded-3xl bg-cream p-6 shadow-md md:p-8"
+                    style={{ boxShadow: '0 8px 18px rgba(90, 50, 30, 0.14)' }}
+                  >
                 <div className="flex items-center justify-between">
                   <h2 className="font-display text-xl font-bold text-cocoa">Participants</h2>
                   <span className="rounded-full bg-gold/25 px-3 py-0.5 font-display text-xs font-bold text-cocoa">
@@ -956,9 +1051,11 @@ export default function EventDashboardPage() {
                     </li>
                   ))}
                 </ul>
-              </section>
-            </div>
-          </div>
+                  </section>
+                )}
+              </div>
+            )
+          })()}
         </div>
       )}
     </DashboardLayout>

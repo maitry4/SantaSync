@@ -10,6 +10,7 @@ import pytest
 from app.core.config import Settings, get_settings
 from app.db.session import SessionLocal
 from app.main import app
+from app.models.delivery_address import DeliveryAddress
 from app.models.user import User, UserRole
 from app.schemas.address import DeliveryAddressInput
 from app.schemas.auth import ProfileLocationUpdateRequest
@@ -27,7 +28,7 @@ from app.services.wishlist_service import (
 )
 
 
-def _create_user(role: UserRole = UserRole.USER, name: str = "Test User") -> User:
+def _create_user(role: UserRole = UserRole.USER, name: str = "Test User", with_address: bool = True) -> User:
     with SessionLocal() as db:
         user = User(
             cognito_sub=f"loc-test-{uuid.uuid4()}",
@@ -36,6 +37,16 @@ def _create_user(role: UserRole = UserRole.USER, name: str = "Test User") -> Use
             role=role.value,
         )
         db.add(user)
+        db.flush()
+        if with_address:
+            db.add(
+                DeliveryAddress(
+                    user_id=user.id,
+                    recipient_name=name,
+                    address_line1="100 Test Road, Bengaluru",
+                    phone="+91 98765 00004",
+                )
+            )
         db.commit()
         db.refresh(user)
         return user
@@ -430,7 +441,7 @@ def test_backend_location_endpoints_hide_api_key_and_support_google_and_mock(mon
 
 
 def test_complete_delivery_address_persistence_and_user_isolation() -> None:
-    alice = _create_user(UserRole.USER, "Alice")
+    alice = _create_user(UserRole.USER, "Alice", with_address=False)
     bob = _create_user(UserRole.USER, "Bob")
     client = TestClient(app)
 

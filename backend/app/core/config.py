@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     COGNITO_REGION: str = ""
     COGNITO_USER_POOL_ID: str = ""
     COGNITO_APP_CLIENT_ID: str = ""
+    COGNITO_DOMAIN: str = ""
 
     STORAGE_BACKEND: Literal["local", "s3"] = "local"
     LOCAL_UPLOAD_DIR: str = "uploads"

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import DashboardLayout from '../components/layout/DashboardLayout'
 import LocationSelector from '../components/ui/LocationSelector'
@@ -7,6 +7,7 @@ import { api, ApiError, type LocationData } from '../lib/api'
 export default function CreateEventPage() {
   const navigate = useNavigate()
 
+  const [hasSavedAddress, setHasSavedAddress] = useState<boolean | null>(null)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [budget, setBudget] = useState('1000')
@@ -16,6 +17,17 @@ export default function CreateEventPage() {
   const [exchangeLocation, setExchangeLocation] = useState<LocationData | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const addr = await api.getMyDeliveryAddress()
+        setHasSavedAddress(Boolean(addr))
+      } catch {
+        setHasSavedAddress(null)
+      }
+    })()
+  }, [])
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -76,6 +88,23 @@ export default function CreateEventPage() {
         <p className="mt-1 text-base text-cocoa/80">
           You’ll automatically be added as the host and get a shareable invite link right after creation.
         </p>
+
+        {hasSavedAddress === false && (
+          <div className="mt-5 rounded-2xl border-2 border-xmasred/50 bg-xmasred/10 px-4 py-3 text-sm text-xmasdeep">
+            <p className="font-bold">
+              Please save your address in My Address before creating an event.
+            </p>
+            <p className="mt-1 text-xs">
+              A saved address is required so gift deliveries and event participation can be coordinated smoothly.
+            </p>
+            <Link
+              to="/dashboard?tab=address"
+              className="mt-2.5 inline-block rounded-full bg-xmasred px-4 py-1.5 font-display text-xs font-bold text-cream hover:bg-xmasdeep"
+            >
+              Go to My Address →
+            </Link>
+          </div>
+        )}
 
         {error && (
           <div className="mt-5 rounded-2xl border border-xmasred/40 bg-xmasred/10 px-4 py-3 text-sm text-xmasdeep">
@@ -192,7 +221,11 @@ export default function CreateEventPage() {
           />
 
           <div className="pt-2">
-            <button type="submit" disabled={submitting} className="pill-btn disabled:opacity-60">
+            <button
+              type="submit"
+              disabled={submitting || hasSavedAddress === false}
+              className="pill-btn disabled:cursor-not-allowed disabled:opacity-60"
+            >
               {submitting ? 'Creating Event...' : 'Create Secret Santa Event'}
             </button>
           </div>

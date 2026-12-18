@@ -13,6 +13,7 @@ export default function InvitePreviewPage() {
   const location = useLocation()
 
   const [preview, setPreview] = useState<EventInvitePreview | null>(null)
+  const [hasSavedAddress, setHasSavedAddress] = useState<boolean | null>(null)
   const [loading, setLoading] = useState(true)
   const [joining, setJoining] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -35,6 +36,16 @@ export default function InvitePreviewPage() {
     }
     if (!authLoading && inviteCode) {
       void loadPreview()
+    }
+    if (!authLoading && user) {
+      void (async () => {
+        try {
+          const addr = await api.getMyDeliveryAddress()
+          setHasSavedAddress(Boolean(addr))
+        } catch {
+          setHasSavedAddress(null)
+        }
+      })()
     }
     return () => {
       active = false
@@ -153,9 +164,23 @@ export default function InvitePreviewPage() {
                   Open Event Dashboard →
                 </Link>
               ) : preview.can_join ? (
-                <button type="button" onClick={handleJoin} disabled={joining} className="pill-btn disabled:opacity-60">
-                  {joining ? 'Joining...' : 'Join Event'}
-                </button>
+                hasSavedAddress === false ? (
+                  <div className="w-full rounded-2xl border-2 border-xmasred/50 bg-xmasred/10 px-4 py-3 text-sm text-xmasdeep">
+                    <p className="font-bold">
+                      Please save your address in My Address before joining this event.
+                    </p>
+                    <Link
+                      to="/dashboard?tab=address"
+                      className="mt-2.5 inline-block rounded-full bg-xmasred px-4 py-1.5 font-display text-xs font-bold text-cream hover:bg-xmasdeep"
+                    >
+                      Go to My Address →
+                    </Link>
+                  </div>
+                ) : (
+                  <button type="button" onClick={handleJoin} disabled={joining} className="pill-btn disabled:opacity-60">
+                    {joining ? 'Joining...' : 'Join Event'}
+                  </button>
+                )
               ) : (
                 <div className="rounded-2xl border border-gold bg-gold/15 px-4 py-3 text-sm font-bold text-cocoa">
                   {preview.join_blocked_reason}

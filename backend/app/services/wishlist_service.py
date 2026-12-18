@@ -1,5 +1,6 @@
 from datetime import date, datetime, timezone
 from decimal import Decimal
+import math
 import uuid
 
 from fastapi import HTTPException, status
@@ -9,7 +10,14 @@ from sqlalchemy.orm import Session, joinedload
 from app.models.user import User, UserRole
 from app.models.wishlist import WishStatus, Wishlist
 from app.schemas.location import LocationData, format_city_display
-from app.schemas.wishlist import PublicWishOut, UserClaimedWishOut, WishlistOut
+from app.schemas.wishlist import (
+    PaginatedPublicWishesOut,
+    PaginatedWishlistsOut,
+    PublicWishOut,
+    UserClaimedWishOut,
+    WishlistOut,
+    WishlistStatusCounts,
+)
 
 MAX_WISHES_PER_ORGANIZATION = 100
 
@@ -195,6 +203,52 @@ def list_organization_wishlists(
     return [_to_wishlist_out(w) for w in wishes]
 
 
+def list_organization_wishlists_paginated(
+    db: Session,
+    organization_user_id: uuid.UUID,
+    status_filter: WishStatus | None = None,
+    page: int = 1,
+    page_size: int = 6,
+) -> PaginatedWishlistsOut:
+    # Aggregate counts per status in one query
+    count_rows = db.execute(
+        select(Wishlist.status, func.count(Wishlist.id))
+        .where(Wishlist.organization_user_id == organization_user_id)
+        .group_by(Wishlist.status)
+    ).all()
+    counts_map = {row[0]: row[1] for row in count_rows}
+    counts = WishlistStatusCounts(
+        all=sum(counts_map.values()),
+        available=counts_map.get(WishStatus.AVAILABLE.value, 0),
+        claimed=counts_map.get(WishStatus.CLAIMED.value, 0),
+        fulfilled=counts_map.get(WishStatus.FULFILLED.value, 0),
+    )
+
+    total = counts.all if status_filter is None else counts_map.get(status_filter.value, 0)
+    total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
+    safe_page = min(max(1, page), total_pages)
+    offset = (safe_page - 1) * page_size
+
+    stmt = (
+        select(Wishlist)
+        .options(joinedload(Wishlist.claimed_by_user))
+        .where(Wishlist.organization_user_id == organization_user_id)
+    )
+    if status_filter is not None:
+        stmt = stmt.where(Wishlist.status == status_filter.value)
+    stmt = stmt.order_by(Wishlist.created_at.desc()).offset(offset).limit(page_size)
+    wishes = db.scalars(stmt).all()
+
+    return PaginatedWishlistsOut(
+        items=[_to_wishlist_out(w) for w in wishes],
+        total=total,
+        page=safe_page,
+        page_size=page_size,
+        total_pages=total_pages,
+        counts=counts,
+    )
+
+
 def update_organization_wish(
     db: Session,
     wish_id: uuid.UUID,
@@ -328,6 +382,50 @@ def list_available_wishes(db: Session) -> list[PublicWishOut]:
         .order_by(Wishlist.created_at.desc())
     ).all()
     return [_to_public_wish_out(w) for w in wishes]
+
+
+def list_available_wishes_paginated(
+    db: Session,
+    page: int = 1,
+    page_size: int = 6,
+) -> PaginatedPublicWishesOut:
+    total = (
+        db.scalar(
+            select(func.count(Wishlist.id))
+            .join(User, Wishlist.organization_user_id == User.id)
+            .where(
+                Wishlist.status == WishStatus.AVAILABLE.value,
+                User.role == UserRole.ORGANIZATION.value,
+            )
+        )
+        or 0
+    )
+    total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
+    safe_page = min(max(1, page), total_pages)
+    offset = (safe_page - 1) * page_size
+
+    wishes = db.scalars(
+        select(Wishlist)
+        .join(User, Wishlist.organization_user_id == User.id)
+        .options(
+            joinedload(Wishlist.organization_user).joinedload(User.organization_application)
+        )
+        .where(
+            Wishlist.status == WishStatus.AVAILABLE.value,
+            User.role == UserRole.ORGANIZATION.value,
+        )
+        .order_by(Wishlist.created_at.desc())
+        .offset(offset)
+        .limit(page_size)
+    ).all()
+
+    return PaginatedPublicWishesOut(
+        items=[_to_public_wish_out(w) for w in wishes],
+        total=total,
+        page=safe_page,
+        page_size=page_size,
+        total_pages=total_pages,
+    )
 
 
 def claim_wish(

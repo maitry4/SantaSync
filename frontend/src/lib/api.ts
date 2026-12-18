@@ -22,11 +22,11 @@ export interface User {
 export interface DeliveryAddressInput {
   recipient_name: string
   address_line1: string
-  area_locality: string
-  city: string
-  state: string
-  postal_code: string
-  country: string
+  area_locality?: string | null
+  city?: string | null
+  state?: string | null
+  postal_code?: string | null
+  country?: string | null
   landmark?: string | null
   phone: string
   place_id?: string | null
@@ -137,6 +137,30 @@ export interface PublicWish {
   image_path: string | null
   status: WishStatus
   created_at: string
+}
+
+export interface WishlistStatusCounts {
+  all: number
+  available: number
+  claimed: number
+  fulfilled: number
+}
+
+export interface PaginatedWishlists {
+  items: Wishlist[]
+  total: number
+  page: number
+  page_size: number
+  total_pages: number
+  counts: WishlistStatusCounts
+}
+
+export interface PaginatedPublicWishes {
+  items: PublicWish[]
+  total: number
+  page: number
+  page_size: number
+  total_pages: number
 }
 
 export interface UserClaimedWish {
@@ -377,15 +401,6 @@ export const api = {
       method: 'POST',
     }),
 
-  updateProfileLocation: (payload: {
-    location: LocationData | null
-    show_city_to_participants: boolean
-  }) =>
-    request<User>('/api/auth/profile', {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
-
   getMyDeliveryAddress: () => request<DeliveryAddress | null>('/api/addresses/me'),
 
   saveMyDeliveryAddress: (payload: DeliveryAddressInput) =>
@@ -433,6 +448,19 @@ export const api = {
     return request<Wishlist[]>(`/api/organization/wishlists${query}`)
   },
 
+  getOrganizationWishlistsPaginated: (params: {
+    status?: WishStatus
+    page?: number
+    pageSize?: number
+  } = {}) => {
+    const qs = new URLSearchParams()
+    if (params.status) qs.set('status', params.status)
+    if (params.page) qs.set('page', String(params.page))
+    if (params.pageSize) qs.set('page_size', String(params.pageSize))
+    const query = qs.toString() ? `?${qs.toString()}` : ''
+    return request<PaginatedWishlists>(`/api/organization/wishlists/paginated${query}`)
+  },
+
   submitWishlist: (formData: FormData) =>
     request<Wishlist>('/api/organization/wishlists', {
       method: 'POST',
@@ -461,6 +489,14 @@ export const api = {
     }),
 
   getAvailableWishes: () => request<PublicWish[]>('/api/wishes/available'),
+
+  getAvailableWishesPaginated: (params: { page?: number; pageSize?: number } = {}) => {
+    const qs = new URLSearchParams()
+    if (params.page) qs.set('page', String(params.page))
+    if (params.pageSize) qs.set('page_size', String(params.pageSize))
+    const query = qs.toString() ? `?${qs.toString()}` : ''
+    return request<PaginatedPublicWishes>(`/api/wishes/available/paginated${query}`)
+  },
 
   getMyClaimedWishes: () => request<UserClaimedWish[]>('/api/wishes/my-claims'),
 
@@ -595,6 +631,29 @@ export const api = {
 
   getEventMemory: (eventId: string) =>
     request<EventMemory>(`/api/events/${eventId}/memories`),
+
+  downloadMemoryZip: async (eventId: string): Promise<{ blob: Blob; filename: string }> => {
+    const response = await fetch(`${API_BASE_URL}/api/events/${eventId}/memories/download-zip`, {
+      credentials: 'include',
+    })
+    if (!response.ok) {
+      let message = `Unable to download memory archive (${response.status})`
+      try {
+        const data = await response.json()
+        if (typeof data?.detail === 'string') {
+          message = data.detail
+        }
+      } catch {
+        // Ignore non-JSON errors
+      }
+      throw new ApiError(message, response.status)
+    }
+    const disposition = response.headers.get('Content-Disposition') || ''
+    const match = disposition.match(/filename="([^"]+)"/)
+    const filename = match?.[1] || 'santasync-memories.zip'
+    const blob = await response.blob()
+    return { blob, filename }
+  },
 
   getMyAssignment: (eventId: string) =>
     request<MyAssignment>(`/api/events/${eventId}/my-assignment`),
