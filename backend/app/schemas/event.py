@@ -76,10 +76,13 @@ class EventSummaryOut(BaseModel):
     location: LocationData | None = None
     invite_code: str
     late_joining_enabled: bool = False
+    post_draw_joining_enabled: bool = False
     status: str
     memory_generated: bool = False
     memory_generated_at: datetime | None = None
     participant_count: int
+    pending_rematch_count: int = 0
+    my_participant_status: str = "active"
     is_host: bool
     created_at: datetime
     updated_at: datetime
@@ -96,6 +99,7 @@ class EventInvitePreviewOut(BaseModel):
     location: LocationData | None = None
     invite_code: str
     late_joining_enabled: bool = False
+    post_draw_joining_enabled: bool = False
     status: str
     host_name: str
     participant_count: int
@@ -118,6 +122,7 @@ class EventParticipantOut(BaseModel):
     user_id: uuid.UUID
     name: str
     city: str | None = None
+    status: str = "active"
     is_host: bool
     joined_late: bool = False
     joined_at: datetime
@@ -125,6 +130,10 @@ class EventParticipantOut(BaseModel):
 
 class EventLateJoiningUpdateRequest(BaseModel):
     late_joining_enabled: bool
+
+
+class EventPostDrawJoiningUpdateRequest(BaseModel):
+    post_draw_joining_enabled: bool
 
 
 class WishlistItemCreateRequest(BaseModel):
@@ -231,4 +240,18 @@ class RemoveParticipantOut(BaseModel):
     participant_id: uuid.UUID
     participant_name: str
     remaining_participant_count: int
+    message: str
+
+
+class RematchRequest(BaseModel):
+    withdraw_participant_ids: list[uuid.UUID] = Field(default_factory=list)
+    include_pending: bool = True
+
+
+class RematchResponseOut(BaseModel):
+    event_id: uuid.UUID
+    status: str
+    active_participant_count: int
+    preserved_assignments_count: int
+    updated_assignments_count: int
     message: str

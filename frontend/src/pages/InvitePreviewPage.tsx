@@ -148,6 +148,12 @@ export default function InvitePreviewPage() {
               </div>
             )}
 
+            {preview.status === 'drawn' && preview.post_draw_joining_enabled && preview.can_join && (
+              <div className="mt-3 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-900">
+                Post-draw joining is enabled by the organizer — join to add your wishlist & restrictions and trigger a minimum-change rematch!
+              </div>
+            )}
+
             {error && (
               <div className="mt-4 rounded-2xl border border-xmasred/40 bg-xmasred/10 px-4 py-3 text-sm text-xmasdeep">
                 {error}

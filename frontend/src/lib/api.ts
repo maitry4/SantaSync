@@ -204,10 +204,13 @@ export interface SecretSantaEvent {
   location?: LocationData | null
   invite_code: string
   late_joining_enabled: boolean
+  post_draw_joining_enabled?: boolean
   status: EventStatus
   memory_generated?: boolean
   memory_generated_at?: string | null
   participant_count: number
+  pending_rematch_count?: number
+  my_participant_status?: 'active' | 'pending_rematch' | 'removed' | 'withdrawn'
   is_host: boolean
   created_at: string
   updated_at: string
@@ -224,6 +227,7 @@ export interface EventInvitePreview {
   location?: LocationData | null
   invite_code: string
   late_joining_enabled: boolean
+  post_draw_joining_enabled?: boolean
   status: EventStatus
   host_name: string
   participant_count: number
@@ -237,6 +241,7 @@ export interface EventParticipant {
   user_id: string
   name: string
   city?: string | null
+  status?: 'active' | 'pending_rematch' | 'removed' | 'withdrawn'
   is_host: boolean
   joined_late: boolean
   joined_at: string
@@ -277,6 +282,15 @@ export interface DrawResponse {
   event_id: string
   status: EventStatus
   participant_count: number
+  message: string
+}
+
+export interface RematchResponse {
+  event_id: string
+  status: EventStatus
+  active_participant_count: number
+  preserved_assignments_count: number
+  updated_assignments_count: number
   message: string
 }
 
@@ -537,6 +551,29 @@ export const api = {
     request<SecretSantaEvent>(`/api/events/${eventId}/late-joining`, {
       method: 'PATCH',
       body: JSON.stringify({ late_joining_enabled: lateJoiningEnabled }),
+    }),
+
+  updatePostDrawJoining: (eventId: string, postDrawJoiningEnabled: boolean) =>
+    request<SecretSantaEvent>(`/api/events/${eventId}/post-draw-joining`, {
+      method: 'PATCH',
+      body: JSON.stringify({ post_draw_joining_enabled: postDrawJoiningEnabled }),
+    }),
+
+  finalizePostDrawJoin: (eventId: string) =>
+    request<RematchResponse>(`/api/events/${eventId}/post-draw-finalize`, {
+      method: 'POST',
+    }),
+
+  rematchEvent: (
+    eventId: string,
+    payload: { withdraw_participant_ids?: string[]; include_pending?: boolean } = {},
+  ) =>
+    request<RematchResponse>(`/api/events/${eventId}/rematch`, {
+      method: 'POST',
+      body: JSON.stringify({
+        withdraw_participant_ids: payload.withdraw_participant_ids ?? [],
+        include_pending: payload.include_pending ?? true,
+      }),
     }),
 
   getInvitePreview: (inviteCode: string) =>

@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Integer,
     Numeric,
     String,
     Text,
@@ -30,7 +31,9 @@ class EventStatus(str, enum.Enum):
 
 class ParticipantStatus(str, enum.Enum):
     ACTIVE = "active"
+    PENDING_REMATCH = "pending_rematch"
     REMOVED = "removed"
+    WITHDRAWN = "withdrawn"
 
 
 class SecretSantaEvent(Base):
@@ -74,6 +77,12 @@ class SecretSantaEvent(Base):
         default=False,
         server_default="false",
     )
+    post_draw_joining_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
     status: Mapped[str] = mapped_column(
         String(32),
         nullable=False,
@@ -105,7 +114,7 @@ class EventParticipant(Base):
     __table_args__ = (
         UniqueConstraint("event_id", "user_id", name="uq_event_participants_event_user"),
         CheckConstraint(
-            "status IN ('active', 'removed')",
+            "status IN ('active', 'pending_rematch', 'removed', 'withdrawn')",
             name="ck_event_participants_status",
         ),
     )
@@ -223,8 +232,8 @@ class PairingRestriction(Base):
 class SecretSantaAssignment(Base):
     __tablename__ = "secret_santa_assignments"
     __table_args__ = (
-        UniqueConstraint("event_id", "giver_participant_id", name="uq_assignments_event_giver"),
-        UniqueConstraint("event_id", "recipient_participant_id", name="uq_assignments_event_recipient"),
+        UniqueConstraint("event_id", "version", "giver_participant_id", name="uq_assignments_event_ver_giver"),
+        UniqueConstraint("event_id", "version", "recipient_participant_id", name="uq_assignments_event_ver_recipient"),
         CheckConstraint(
             "giver_participant_id <> recipient_participant_id",
             name="ck_assignments_no_self",
@@ -250,4 +259,6 @@ class SecretSantaAssignment(Base):
         nullable=False,
         index=True,
     )
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    is_current: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

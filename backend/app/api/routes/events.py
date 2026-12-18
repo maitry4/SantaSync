@@ -15,8 +15,11 @@ from app.schemas.event import (
     EventJoinRequest,
     EventLateJoiningUpdateRequest,
     EventParticipantOut,
+    EventPostDrawJoiningUpdateRequest,
     EventSummaryOut,
     MyAssignmentOut,
+    RematchRequest,
+    RematchResponseOut,
     RemoveParticipantOut,
     RestrictionCreateRequest,
     RestrictionOut,
@@ -110,6 +113,49 @@ def set_late_joining(
         event_id=event_id,
         enabled=payload.late_joining_enabled,
         host_user=current_user,
+    )
+
+
+@router.patch("/{event_id}/post-draw-joining", response_model=EventSummaryOut)
+def set_post_draw_joining(
+    event_id: uuid.UUID,
+    payload: EventPostDrawJoiningUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> EventSummaryOut:
+    return event_service.update_post_draw_joining(
+        db=db,
+        event_id=event_id,
+        enabled=payload.post_draw_joining_enabled,
+        host_user=current_user,
+    )
+
+
+@router.post("/{event_id}/post-draw-finalize", response_model=RematchResponseOut)
+def finalize_post_draw_join(
+    event_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RematchResponseOut:
+    return event_service.finalize_post_draw_join(
+        db=db,
+        event_id=event_id,
+        user_id=current_user.id,
+    )
+
+
+@router.post("/{event_id}/rematch", response_model=RematchResponseOut)
+def rematch_event(
+    event_id: uuid.UUID,
+    payload: RematchRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RematchResponseOut:
+    return event_service.rematch_event(
+        db=db,
+        event_id=event_id,
+        host_user=current_user,
+        payload=payload,
     )
 
 

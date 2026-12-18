@@ -190,7 +190,10 @@ def _assemble_memory_cards(db: Session, event: SecretSantaEvent) -> list[MemoryC
     assignments = list(
         db.scalars(
             select(SecretSantaAssignment)
-            .where(SecretSantaAssignment.event_id == event.id)
+            .where(
+                SecretSantaAssignment.event_id == event.id,
+                SecretSantaAssignment.is_current.is_(True),
+            )
             .order_by(SecretSantaAssignment.created_at.asc())
         ).all()
     )
@@ -521,7 +524,10 @@ def build_memory_cards_zip(
     assignments = list(
         db.scalars(
             select(SecretSantaAssignment)
-            .where(SecretSantaAssignment.event_id == event.id)
+            .where(
+                SecretSantaAssignment.event_id == event.id,
+                SecretSantaAssignment.is_current.is_(True),
+            )
             .order_by(SecretSantaAssignment.created_at.asc())
         ).all()
     )

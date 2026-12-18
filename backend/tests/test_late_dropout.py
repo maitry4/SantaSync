@@ -151,11 +151,11 @@ def test_late_dropout_lifecycle_authorization_and_matching() -> None:
                 recipients.add(assign.recipient_user_id)
             assert recipients == {host.id, charlie.id, dana.id}
 
-            # Cannot remove a participant after draw
+            # Cannot withdraw a participant after draw if fewer than 3 would remain
             charlie_part = part_by_uid[charlie.id]
             with pytest.raises(HTTPException) as after_draw_exc:
                 event_service.remove_participant(db, ev.id, charlie_part.id, host)
-            assert after_draw_exc.value.status_code == 409
+            assert after_draw_exc.value.status_code == 400
 
             # Cannot remove a participant after event completion
             ev_row = db.get(SecretSantaEvent, ev.id)

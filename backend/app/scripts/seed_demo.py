@@ -23,43 +23,43 @@ from app.services.user_service import normalize_email
 DEMO_STORY_USERS = [
     {
         "name": "Doraemon",
-        "email": "doraemon@demo.santasync.example.com",
+        "email": "doraemon@gmail.com",
         "address": "22nd Century Workshop, Sector 4, Demo Town 110001",
         "phone": "+91 90000 00001",
     },
     {
         "name": "Nobita",
-        "email": "nobita@demo.santasync.example.com",
+        "email": "nobita@gmail.com",
         "address": "12 Nerima Lane, Demo Town 110002",
         "phone": "+91 90000 00002",
     },
     {
         "name": "Shizuka",
-        "email": "shizuka@demo.santasync.example.com",
+        "email": "shizuka@gmail.com",
         "address": "18 Maple Avenue, Demo Town 110003",
         "phone": "+91 90000 00003",
     },
     {
         "name": "Gian",
-        "email": "gian@demo.santasync.example.com",
+        "email": "gian@gmail.com",
         "address": "5 Market Square, Demo Town 110004",
         "phone": "+91 90000 00004",
     },
     {
         "name": "Suneo",
-        "email": "suneo@demo.santasync.example.com",
+        "email": "suneo@gmail.com",
         "address": "99 Hillcrest Villa, Demo Town 110005",
         "phone": "+91 90000 00005",
     },
     {
         "name": "Dekisugi",
-        "email": "dekisugi@demo.santasync.example.com",
+        "email": "dekisugi@gmail.com",
         "address": "7 Scholar Street, Demo Town 110006",
         "phone": "+91 90000 00006",
     },
     {
         "name": "Dorami",
-        "email": "dorami@demo.santasync.example.com",
+        "email": "dorami@gmail.com",
         "address": "44 Melon Boulevard, Demo Town 110007",
         "phone": "+91 90000 00007",
     },
@@ -68,7 +68,7 @@ DEMO_STORY_USERS = [
 DEMO_ORGANIZATIONS = [
     {
         "name": "Palna — Delhi Council for Child Welfare",
-        "email": "palna@org.santasync.example.com",
+        "email": "palna@gmail.com",
         "description": "Demo organization profile for Palna — Delhi Council for Child Welfare.",
         "contact_name": "Palna Demo Coordinator",
         "address": "Qutab Institutional Area, New Delhi 110016 (Demo)",
@@ -76,7 +76,7 @@ DEMO_ORGANIZATIONS = [
     },
     {
         "name": "Shreevatsa — SOFOSH",
-        "email": "shreevatsa@org.santasync.example.com",
+        "email": "shreevatsa@gmail.com",
         "description": "Demo organization profile for Shreevatsa — SOFOSH.",
         "contact_name": "Shreevatsa Demo Coordinator",
         "address": "Sassoon General Hospitals Campus, Pune 411001 (Demo)",
@@ -84,7 +84,7 @@ DEMO_ORGANIZATIONS = [
     },
     {
         "name": "Kathiawad Balashram",
-        "email": "kathiawad@org.santasync.example.com",
+        "email": "kathiawad@gmail.com",
         "description": "Demo organization profile for Kathiawad Balashram.",
         "contact_name": "Kathiawad Demo Coordinator",
         "address": "Gondal Road, Rajkot 360002 (Demo)",

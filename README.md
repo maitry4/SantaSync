@@ -103,16 +103,14 @@ The application uses a serverless backend architecture. The API is handled by AP
 
 ## ⚙️ Engineering Highlights
 
-### Constraint-aware Secret Santa matching
+### Constraint-aware Secret Santa matching & post-draw rematching
 
-The matching engine uses randomized backtracking with:
+The matching engine uses randomized backtracking for initial draws (with Minimum Remaining Values selection and forward checking) and a unified **Minimum-Cost Maximum-Flow** rematching engine (`rematch_secret_santa_assignments`) for post-draw participant changes:
 
-- Minimum Remaining Values (MRV) selection.
-- Forward checking.
-- Pairing restriction validation.
-- Support for late arrivals and dropouts.
-
-The goal is to produce a valid assignment without exposing other participants' matches.
+- Supports **post-draw joining** (organizer-enabled, with `pending_rematch` wishlist & restriction setup before finalizing), **post-draw withdrawal**, and simultaneous joins/withdrawals.
+- Preserves existing valid assignments wherever possible (cost `0` to keep vs. cost `1` to change) while respecting all pairing restrictions and preventing self-assignment.
+- Versions assignments (`version`, `is_current`) for audit history and rolls back atomically if no valid rematch exists.
+- Never exposes other participants' matches or full assignment mappings.
 
 ### Safer event operations
 

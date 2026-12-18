@@ -59,6 +59,10 @@ export default function EventDashboardPage() {
   const [confirmRemoveTarget, setConfirmRemoveTarget] = useState<EventParticipant | null>(null)
   const [removingParticipant, setRemovingParticipant] = useState(false)
   const [togglingLateJoining, setTogglingLateJoining] = useState(false)
+  const [togglingPostDrawJoining, setTogglingPostDrawJoining] = useState(false)
+  const [rematching, setRematching] = useState(false)
+  const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false)
+  const [leavingEvent, setLeavingEvent] = useState(false)
 
   // Wishlist add/edit state
   const [itemName, setItemName] = useState('')
@@ -93,7 +97,7 @@ export default function EventDashboardPage() {
       setWishlist(wl)
       setRestrictions(rests)
 
-      if (ev.status === 'drawn' || ev.status === 'completed') {
+      if ((ev.status === 'drawn' || ev.status === 'completed') && ev.my_participant_status !== 'pending_rematch') {
         const myAssign = await api.getMyAssignment(eventId)
         setAssignment(myAssign)
         if (myAssign.recipient_wishlist.length > 0) {
@@ -103,12 +107,19 @@ export default function EventDashboardPage() {
         setAssignment(null)
       }
       setActiveTab((prev) => {
+        const isPendingRematch = ev.my_participant_status === 'pending_rematch'
+        if (isPendingRematch && prev === 'assignment') {
+          return 'wishlist'
+        }
         const disabledInNewStatus =
           (ev.status === 'open' && (prev === 'assignment' || prev === 'memories')) ||
-          (ev.status === 'drawn' && (prev === 'restrictions' || prev === 'memories')) ||
+          (ev.status === 'drawn' &&
+            ((prev === 'restrictions' && !isPendingRematch) ||
+              (prev === 'assignment' && isPendingRematch) ||
+              prev === 'memories')) ||
           (ev.status === 'completed' && (prev === 'wishlist' || prev === 'restrictions'))
-        if (disabledInNewStatus || prev === 'wishlist') {
-          return getDefaultTabForStatus(ev.status)
+        if (disabledInNewStatus || (prev === 'wishlist' && !isPendingRematch)) {
+          return isPendingRematch ? 'wishlist' : getDefaultTabForStatus(ev.status)
         }
         return prev
       })
@@ -266,12 +277,69 @@ export default function EventDashboardPage() {
 
   const handleLeaveEvent = async () => {
     if (!eventId) return
+    setLeavingEvent(true)
     setActionError(null)
     try {
       await api.leaveEvent(eventId)
       navigate('/dashboard', { replace: true })
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Unable to leave event.')
+      setConfirmLeaveOpen(false)
+    } finally {
+      setLeavingEvent(false)
+    }
+  }
+
+  const handleTogglePostDrawJoining = async () => {
+    if (!eventId || !event) return
+    setTogglingPostDrawJoining(true)
+    setActionError(null)
+    setActionMsg(null)
+    try {
+      const updated = await api.updatePostDrawJoining(eventId, !event.post_draw_joining_enabled)
+      setEvent(updated)
+      setActionMsg(
+        updated.post_draw_joining_enabled
+          ? 'Post-draw joining is now enabled. New friends can join via the invite link, add their wishlist/restrictions, and trigger a rematch.'
+          : 'Post-draw joining is now disabled.',
+      )
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Unable to update post-draw joining settings.')
+    } finally {
+      setTogglingPostDrawJoining(false)
+    }
+  }
+
+  const handleFinalizePostDrawJoin = async () => {
+    if (!eventId) return
+    setRematching(true)
+    setActionError(null)
+    setActionMsg(null)
+    try {
+      const res = await api.finalizePostDrawJoin(eventId)
+      setActionMsg(res.message)
+      await loadAll()
+      setActiveTab('assignment')
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Unable to complete rematch.')
+    } finally {
+      setRematching(false)
+    }
+  }
+
+  const handleHostRematchPending = async () => {
+    if (!eventId) return
+    setRematching(true)
+    setActionError(null)
+    setActionMsg(null)
+    try {
+      const res = await api.rematchEvent(eventId, { include_pending: true })
+      setActionMsg(res.message)
+      await loadAll()
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Unable to complete rematch.')
+    } finally {
+      setRematching(false)
     }
   }
 
@@ -319,6 +387,9 @@ export default function EventDashboardPage() {
   )
 
   const isOpen = event?.status === 'open'
+  const isDrawn = event?.status === 'drawn'
+  const isPendingRematch = event?.my_participant_status === 'pending_rematch'
+  const canEditWishlistOrRestrictions = Boolean(isOpen || (isDrawn && isPendingRematch))
 
   return (
     <DashboardLayout
@@ -339,16 +410,47 @@ export default function EventDashboardPage() {
           ← Back to Dashboard
         </Link>
 
-        {event && !event.is_host && isOpen && (
+        {event && !event.is_host && (isOpen || isDrawn) && (
           <button
             type="button"
-            onClick={handleLeaveEvent}
+            onClick={() => setConfirmLeaveOpen(true)}
             className="rounded-full border border-xmasred/40 bg-cream px-4 py-1.5 font-display text-xs font-bold text-xmasdeep hover:bg-xmasred hover:text-cream"
           >
-            Leave Event
+            {isDrawn && !isPendingRematch ? 'Withdraw from Event' : 'Leave Event'}
           </button>
         )}
       </div>
+
+      {confirmLeaveOpen && event && (
+        <div className="mb-6 rounded-2xl border-2 border-xmasred bg-white p-5 shadow-md">
+          <h3 className="font-display text-lg font-bold text-xmasred">
+            {isDrawn && !isPendingRematch ? 'Withdraw from Secret Santa Event?' : 'Leave Secret Santa Event?'}
+          </h3>
+          <p className="mt-1 text-sm text-cocoa/85">
+            {isDrawn && !isPendingRematch
+              ? 'Withdrawing after the draw will recalculate only the affected assignments while preserving other participants’ matches wherever possible. You will lose access to this event.'
+              : 'You will be removed from this event.'}
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={leavingEvent}
+              onClick={() => void handleLeaveEvent()}
+              className="rounded-full bg-xmasred px-4 py-1.5 font-display text-xs font-bold text-cream disabled:opacity-60"
+            >
+              {leavingEvent ? 'Processing...' : 'Confirm'}
+            </button>
+            <button
+              type="button"
+              disabled={leavingEvent}
+              onClick={() => setConfirmLeaveOpen(false)}
+              className="rounded-full border border-cocoa/20 px-4 py-1.5 font-display text-xs font-bold text-cocoa"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
       {loading ? (
         <div className="rounded-3xl bg-cream p-10 text-center shadow-md">
@@ -561,9 +663,91 @@ export default function EventDashboardPage() {
                     </button>
                   </div>
                 )}
+                {isDrawn && (
+                  <div className="mt-4 space-y-3 border-t border-cocoa/10 pt-4">
+                    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-display text-sm font-bold text-cocoa">Post-Draw Joining</span>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 font-display text-xs font-bold uppercase ${
+                              event.post_draw_joining_enabled
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-cocoa/10 text-cocoa/75'
+                            }`}
+                          >
+                            {event.post_draw_joining_enabled ? 'Enabled' : 'Disabled'}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-cocoa/75">
+                          Allow new participants to join after the draw, submit their wishlist & restrictions, and run a minimum-change rematch.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={togglingPostDrawJoining}
+                        onClick={() => void handleTogglePostDrawJoining()}
+                        className={`shrink-0 rounded-full px-4 py-2 font-display text-xs font-bold transition-colors disabled:opacity-60 ${
+                          event.post_draw_joining_enabled
+                            ? 'border border-xmasred/40 bg-white text-xmasdeep hover:bg-xmasred hover:text-cream'
+                            : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                        }`}
+                      >
+                        {togglingPostDrawJoining
+                          ? 'Updating...'
+                          : event.post_draw_joining_enabled
+                            ? 'Disable Post-Draw Joining'
+                            : 'Enable Post-Draw Joining'}
+                      </button>
+                    </div>
+
+                    {(event.pending_rematch_count ?? 0) > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold bg-gold/15 p-3">
+                        <p className="text-xs font-bold text-cocoa">
+                          {event.pending_rematch_count} participant(s) joined after the draw and are awaiting rematch.
+                        </p>
+                        <button
+                          type="button"
+                          disabled={rematching}
+                          onClick={() => void handleHostRematchPending()}
+                          className="rounded-full bg-xmasred px-4 py-1.5 font-display text-xs font-bold text-cream hover:bg-xmasdeep disabled:opacity-60"
+                        >
+                          {rematching ? 'Rematching...' : 'Rematch Pending Participants'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </section>
+
+          {isDrawn && isPendingRematch && (
+            <div className="rounded-3xl border-2 border-gold bg-cream p-6 shadow-md">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <span className="rounded-full bg-gold/30 px-3 py-0.5 font-display text-xs font-bold uppercase text-cocoa">
+                    Pending Rematch
+                  </span>
+                  <h2 className="mt-2 font-display text-xl font-bold text-cocoa">
+                    Complete Your Wishlist & Restrictions to Join the Draw
+                  </h2>
+                  <p className="mt-1 text-sm text-cocoa/80">
+                    Add your wishlist items and any pairing restrictions below, then click{' '}
+                    <strong>Finalize & Join Draw</strong> to run a minimum-change rematch and reveal your private match.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={rematching}
+                  onClick={() => void handleFinalizePostDrawJoin()}
+                  className="pill-btn text-sm disabled:opacity-60"
+                >
+                  {rematching ? 'Rematching...' : 'Finalize & Join Draw'}
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Event Content Tabs */}
           {(() => {
@@ -576,8 +760,8 @@ export default function EventDashboardPage() {
               {
                 id: 'assignment',
                 label: 'My Assignment',
-                disabled: event.status === 'open',
-                disabledReason: 'Available after draw',
+                disabled: event.status === 'open' || isPendingRematch,
+                disabledReason: isPendingRematch ? 'Finalize wishlist & rematch first' : 'Available after draw',
               },
               {
                 id: 'memories',
@@ -588,13 +772,14 @@ export default function EventDashboardPage() {
               {
                 id: 'wishlist',
                 label: 'My Wishlist',
-                disabled: event.status === 'completed',
-                disabledReason: 'Exchange completed',
+                disabled: event.status === 'completed' || (isDrawn && !isPendingRematch),
+                disabledReason:
+                  event.status === 'completed' ? 'Exchange completed' : 'Locked after draw',
               },
               {
                 id: 'restrictions',
                 label: 'Pairing Restrictions',
-                disabled: event.status !== 'open',
+                disabled: !canEditWishlistOrRestrictions,
                 disabledReason: 'Locked after draw',
               },
               {
@@ -751,7 +936,7 @@ export default function EventDashboardPage() {
                 )}
 
                 {/* Tab: My Private Wishlist */}
-                {activeTab === 'wishlist' && event.status !== 'completed' && (
+                {activeTab === 'wishlist' && canEditWishlistOrRestrictions && (
                   <section
                     className="rounded-3xl bg-cream p-6 shadow-md md:p-8"
                     style={{ boxShadow: '0 8px 18px rgba(90, 50, 30, 0.14)' }}
@@ -761,7 +946,7 @@ export default function EventDashboardPage() {
                 Only visible to you and the person assigned to gift you.
               </p>
 
-              {!isOpen && (
+              {!canEditWishlistOrRestrictions && (
                 <div className="mt-4 rounded-2xl border border-gold bg-gold/15 px-4 py-3 text-xs font-bold text-cocoa">
                   Wishlists are locked because the Secret Santa draw has already started.
                 </div>
@@ -832,7 +1017,7 @@ export default function EventDashboardPage() {
                               </a>
                             )}
                           </div>
-                          {isOpen && (
+                          {canEditWishlistOrRestrictions && (
                             <div className="flex shrink-0 gap-2">
                               <button
                                 type="button"
@@ -857,7 +1042,7 @@ export default function EventDashboardPage() {
                 </ul>
               )}
 
-              {isOpen && (
+              {canEditWishlistOrRestrictions && (
                 <form onSubmit={handleAddWishlistItem} className="mt-5 space-y-3 border-t border-cocoa/10 pt-4">
                   <p className="font-display text-sm font-bold text-cocoa">Add Wishlist Item</p>
                   <input
@@ -894,7 +1079,7 @@ export default function EventDashboardPage() {
                 )}
 
                 {/* Tab: Pairing Restrictions */}
-                {activeTab === 'restrictions' && isOpen && (
+                {activeTab === 'restrictions' && canEditWishlistOrRestrictions && (
                   <section
                     className="rounded-3xl bg-cream p-6 shadow-md md:p-8"
                     style={{ boxShadow: '0 8px 18px rgba(90, 50, 30, 0.14)' }}
@@ -904,7 +1089,7 @@ export default function EventDashboardPage() {
                   Select anyone you must NOT be assigned to (e.g. partner or family member).
                 </p>
 
-                {!isOpen && (
+                {!canEditWishlistOrRestrictions && (
                   <div className="mt-4 rounded-2xl border border-gold bg-gold/15 px-4 py-3 text-xs font-bold text-cocoa">
                     Restrictions are locked because the draw has already started.
                   </div>
@@ -924,7 +1109,7 @@ export default function EventDashboardPage() {
                         <span className="font-display text-sm font-bold text-cocoa">
                           Exclude: {r.restricted_user_name}
                         </span>
-                        {isOpen && (
+                        {canEditWishlistOrRestrictions && (
                           <button
                             type="button"
                             onClick={() => handleDeleteRestriction(r.id)}
@@ -938,7 +1123,7 @@ export default function EventDashboardPage() {
                   </ul>
                 )}
 
-                {isOpen && (
+                {canEditWishlistOrRestrictions && (
                   <form onSubmit={handleAddRestriction} className="mt-4 flex flex-col gap-2 sm:flex-row">
                     <select
                       value={selectedRestrictedUserId}
@@ -977,20 +1162,20 @@ export default function EventDashboardPage() {
                   </span>
                 </div>
 
-                {event.is_host && !isOpen && (
+                {event.is_host && isDrawn && (
                   <p className="mt-3 rounded-2xl border border-gold bg-gold/15 px-3.5 py-2.5 text-xs font-bold text-cocoa">
-                    The draw has already happened, so participants can no longer be removed.
+                    Withdrawing a participant after the draw runs a minimum-change rematch while preserving unaffected matches.
                   </p>
                 )}
 
                 {confirmRemoveTarget && (
                   <div className="mt-4 rounded-2xl border-2 border-xmasred bg-white p-4">
                     <h3 className="font-display text-base font-bold text-xmasred">
-                      Remove {confirmRemoveTarget.name}?
+                      {isDrawn ? `Withdraw ${confirmRemoveTarget.name} & Rematch?` : `Remove ${confirmRemoveTarget.name}?`}
                     </h3>
                     <p className="mt-1 text-xs text-cocoa/85">
                       {confirmRemoveTarget.name} will no longer be part of this event, will lose access to
-                      private event details, and will be excluded from the Secret Santa draw.
+                      private event details, and {isDrawn ? 'affected assignments will be rematched minimally.' : 'will be excluded from the Secret Santa draw.'}
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2">
                       <button
@@ -999,7 +1184,7 @@ export default function EventDashboardPage() {
                         onClick={handleConfirmRemoveParticipant}
                         className="rounded-full bg-xmasred px-4 py-1.5 font-display text-xs font-bold text-cream disabled:opacity-60"
                       >
-                        {removingParticipant ? 'Removing...' : 'Confirm Remove'}
+                        {removingParticipant ? 'Processing...' : isDrawn ? 'Confirm Withdraw & Rematch' : 'Confirm Remove'}
                       </button>
                       <button
                         type="button"
@@ -1028,7 +1213,12 @@ export default function EventDashboardPage() {
                             Host
                           </span>
                         )}
-                        {p.joined_late && (
+                        {p.status === 'pending_rematch' && (
+                          <span className="rounded-full bg-gold/40 px-2.5 py-0.5 font-display text-xs font-bold text-cocoa">
+                            Pending Rematch
+                          </span>
+                        )}
+                        {p.joined_late && p.status !== 'pending_rematch' && (
                           <span className="rounded-full bg-gold/30 px-2.5 py-0.5 font-display text-xs font-bold text-cocoa">
                             Late Arrival
                           </span>
@@ -1039,13 +1229,13 @@ export default function EventDashboardPage() {
                           </span>
                         )}
                       </div>
-                      {event.is_host && isOpen && !p.is_host && (
+                      {event.is_host && (isOpen || isDrawn) && !p.is_host && (
                         <button
                           type="button"
                           onClick={() => setConfirmRemoveTarget(p)}
                           className="rounded-full border border-xmasred/30 bg-white px-3 py-1 font-display text-xs font-bold text-xmasdeep transition-colors hover:bg-xmasred hover:text-cream"
                         >
-                          Remove
+                          {isDrawn ? 'Withdraw & Rematch' : 'Remove'}
                         </button>
                       )}
                     </li>
