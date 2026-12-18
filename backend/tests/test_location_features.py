@@ -442,7 +442,7 @@ def test_backend_location_endpoints_hide_api_key_and_support_google_and_mock(mon
 
 def test_complete_delivery_address_persistence_and_user_isolation() -> None:
     alice = _create_user(UserRole.USER, "Alice", with_address=False)
-    bob = _create_user(UserRole.USER, "Bob")
+    bob = _create_user(UserRole.USER, "Bob", with_address=False)
     client = TestClient(app)
 
     try:
@@ -477,6 +477,18 @@ def test_complete_delivery_address_persistence_and_user_isolation() -> None:
         get_bob = client.get("/api/addresses/me", headers=_auth_headers_for(bob))
         assert get_bob.status_code == 200
         assert get_bob.json() is None
+
+        # Save Bob's address so he can join the event
+        bob_put = client.put(
+            "/api/addresses/me",
+            headers=_auth_headers_for(bob),
+            json={
+                "recipient_name": "Bob Elf",
+                "address_line1": "221B Snowy Lane, Bengaluru 560001",
+                "phone": "+91 98765 12345",
+            },
+        )
+        assert bob_put.status_code == 200
 
         # Alice's address is never exposed to Secret Santa co-participants
         with SessionLocal() as db:

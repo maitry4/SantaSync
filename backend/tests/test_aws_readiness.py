@@ -1,5 +1,7 @@
+import asyncio
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
+import json
 from types import SimpleNamespace
 import uuid
 
@@ -93,7 +95,7 @@ def test_seed_demo_is_idempotent_and_dev_login_authenticates_seeded_only() -> No
     # Valid seeded story user
     res_user = client.post(
         "/api/auth/dev-login",
-        json={"name": "Doraemon", "email": "doraemon@demo.santasync.local"},
+        json={"name": "Doraemon", "email": "doraemon@demo.santasync.example.com"},
     )
     assert res_user.status_code == 200
     assert res_user.json()["user"]["role"] == UserRole.USER.value
@@ -103,7 +105,7 @@ def test_seed_demo_is_idempotent_and_dev_login_authenticates_seeded_only() -> No
         "/api/auth/dev-login",
         json={
             "name": "Palna — Delhi Council for Child Welfare",
-            "email": "palna@org.demo.santasync.local",
+            "email": "palna@org.santasync.example.com",
         },
     )
     assert res_org.status_code == 200
@@ -119,13 +121,12 @@ def test_seed_demo_is_idempotent_and_dev_login_authenticates_seeded_only() -> No
     # Mismatched name for seeded email must be rejected
     res_mismatch = client.post(
         "/api/auth/dev-login",
-        json={"name": "Wrong Name", "email": "nobita@demo.santasync.local"},
+        json={"name": "Wrong Name", "email": "nobita@demo.santasync.example.com"},
     )
     assert res_mismatch.status_code == 401
 
 
-@pytest.mark.asyncio
-async def test_s3_storage_backend_wishlist_memory_and_presigned_urls() -> None:
+def test_s3_storage_backend_wishlist_memory_and_presigned_urls() -> None:
     fake_s3 = _FakeS3Client()
     backend = S3StorageBackend(
         bucket_name="santasync-test-bucket",
@@ -140,7 +141,7 @@ async def test_s3_storage_backend_wishlist_memory_and_presigned_urls() -> None:
         filename="gift.png",
         headers=Headers({"content-type": "image/png"}),
     )
-    wish_path = await backend.save_wishlist_image(wish_upload)
+    wish_path = asyncio.run(backend.save_wishlist_image(wish_upload))
     assert wish_path.startswith("/uploads/wishlists/")
     filename = wish_path.split("/")[-1]
     presigned = backend.generate_wishlist_presigned_url(filename)
@@ -152,7 +153,7 @@ async def test_s3_storage_backend_wishlist_memory_and_presigned_urls() -> None:
         filename="self.png",
         headers=Headers({"content-type": "image/png"}),
     )
-    mem_key = await backend.save_memory_image(event_id, mem_upload)
+    mem_key = asyncio.run(backend.save_memory_image(event_id, mem_upload))
     assert mem_key.startswith(f"memories/{event_id}/")
 
     loaded_bytes, media_type = backend.read_memory_image(mem_key)
@@ -184,9 +185,15 @@ def test_lambda_mangum_health_check() -> None:
         },
         "isBase64Encoded": False,
     }
-    resp = lambda_handler(event, {})
+    loop = asyncio.new_event_loop()
+    try:
+        asyncio.set_event_loop(loop)
+        resp = lambda_handler(event, {})
+    finally:
+        asyncio.set_event_loop(None)
+        loop.close()
     assert resp["statusCode"] == 200
-    assert '"status":"ok"' in resp["body"].replace(" ", "")
+    assert json.loads(resp["body"]) == {"status": "ok"}
 
 
 def test_cognito_session_cookie_exchange(monkeypatch: pytest.MonkeyPatch) -> None:

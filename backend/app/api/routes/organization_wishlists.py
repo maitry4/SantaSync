@@ -93,6 +93,12 @@ async def submit_wishlist(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> WishlistOut:
+    if address is not None and not address.strip():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Delivery address cannot be blank.",
+        )
+
     resolved_address = (address or "").strip()
     if not resolved_address and address_line1 and address_line1.strip():
         resolved_address = format_full_delivery_address(
@@ -107,7 +113,7 @@ async def submit_wishlist(
             phone=contact_phone,
         )
 
-    if not resolved_address:
+    if not resolved_address and address is None and address_line1 is None:
         saved_addr = db.scalar(
             select(DeliveryAddress).where(DeliveryAddress.user_id == organization_user.id)
         )

@@ -61,7 +61,7 @@ describe('LocationSelector', () => {
     expect(searchFn.mock.calls[0][0]).toBe('Beng')
     const sessionToken = searchFn.mock.calls[0][1].sessionToken
 
-    const option = await screen.findByRole('option')
+    const option = screen.getByRole('option')
     await act(async () => {
       fireEvent.click(option)
       await Promise.resolve()
