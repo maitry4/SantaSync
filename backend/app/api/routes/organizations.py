@@ -22,6 +22,7 @@ def apply_as_organization(
         organization_name=payload.organization_name,
         description=payload.description,
         location=payload.location,
+        delivery_address=payload.delivery_address,
     )
     return application
 

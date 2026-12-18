@@ -10,6 +10,7 @@ from app.core.config import Settings, get_settings
 from app.db.session import get_db
 from app.models.user import User, UserRole
 from app.models.wishlist import WishStatus
+from app.schemas.address import format_full_delivery_address
 from app.schemas.location import LocationData
 from app.schemas.wishlist import WishlistOut
 from app.services.storage_service import get_storage_backend
@@ -69,8 +70,14 @@ async def submit_wishlist(
     title: str = Form(..., min_length=2, max_length=255),
     description: str | None = Form(default=None, max_length=2000),
     approximate_price: Decimal = Form(..., gt=0),
-    address: str = Form(..., min_length=5, max_length=500),
+    address: str | None = Form(default=None, max_length=500),
     address_details: str | None = Form(default=None, max_length=500),
+    recipient_name: str | None = Form(default=None, max_length=255),
+    address_line1: str | None = Form(default=None, max_length=500),
+    area_locality: str | None = Form(default=None, max_length=255),
+    postal_code: str | None = Form(default=None, max_length=32),
+    landmark: str | None = Form(default=None, max_length=255),
+    contact_phone: str | None = Form(default=None, max_length=32),
     location_place_id: str | None = Form(default=None, max_length=255),
     location_formatted: str | None = Form(default=None, max_length=500),
     location_city: str | None = Form(default=None, max_length=120),
@@ -83,10 +90,24 @@ async def submit_wishlist(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> WishlistOut:
-    if not title.strip() or not address.strip():
+    resolved_address = (address or "").strip()
+    if not resolved_address and address_line1 and location_city and location_state and postal_code and location_country:
+        resolved_address = format_full_delivery_address(
+            recipient_name=recipient_name,
+            address_line1=address_line1,
+            area_locality=area_locality,
+            city=location_city,
+            state=location_state,
+            postal_code=postal_code,
+            country=location_country,
+            landmark=landmark,
+            phone=contact_phone,
+        )
+
+    if not title.strip() or len(resolved_address) < 5:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Item name and delivery address cannot be blank.",
+            detail="Item name and complete delivery address (at least 5 characters) are required.",
         )
 
     location = _parse_optional_location(
@@ -110,8 +131,14 @@ async def submit_wishlist(
         title=title,
         description=description,
         approximate_price=approximate_price,
-        address=address,
+        address=resolved_address,
         address_details=address_details,
+        recipient_name=recipient_name,
+        address_line1=address_line1,
+        area_locality=area_locality,
+        postal_code=postal_code,
+        landmark=landmark,
+        contact_phone=contact_phone,
         location=location,
         image_path=image_path,
     )
@@ -138,6 +165,12 @@ async def edit_organization_wish(
     approximate_price: Decimal | None = Form(default=None, gt=0),
     address: str | None = Form(default=None, min_length=5, max_length=500),
     address_details: str | None = Form(default=None, max_length=500),
+    recipient_name: str | None = Form(default=None, max_length=255),
+    address_line1: str | None = Form(default=None, max_length=500),
+    area_locality: str | None = Form(default=None, max_length=255),
+    postal_code: str | None = Form(default=None, max_length=32),
+    landmark: str | None = Form(default=None, max_length=255),
+    contact_phone: str | None = Form(default=None, max_length=32),
     location_place_id: str | None = Form(default=None, max_length=255),
     location_formatted: str | None = Form(default=None, max_length=500),
     location_city: str | None = Form(default=None, max_length=120),
@@ -176,6 +209,16 @@ async def edit_organization_wish(
         address=address,
         address_details=address_details,
         address_details_provided=address_details is not None,
+        recipient_name=recipient_name,
+        address_line1=address_line1,
+        area_locality=area_locality,
+        postal_code=postal_code,
+        landmark=landmark,
+        contact_phone=contact_phone,
+        structured_address_provided=any(
+            v is not None
+            for v in (recipient_name, address_line1, area_locality, postal_code, landmark, contact_phone)
+        ),
         location=location,
         location_provided=clear_location or location is not None,
         image_path=image_path,

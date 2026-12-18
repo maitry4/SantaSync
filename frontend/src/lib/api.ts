@@ -19,10 +19,39 @@ export interface User {
   created_at: string
 }
 
+export interface DeliveryAddressInput {
+  recipient_name: string
+  address_line1: string
+  area_locality: string
+  city: string
+  state: string
+  postal_code: string
+  country: string
+  landmark?: string | null
+  phone: string
+  place_id?: string | null
+  formatted_address?: string | null
+  latitude?: number | null
+  longitude?: number | null
+}
+
+export interface DeliveryAddress extends DeliveryAddressInput {
+  id: string
+  user_id: string
+  created_at: string
+  updated_at: string
+}
+
 export interface OrganizationApplication {
   id: string
   organization_name: string
   description: string | null
+  recipient_name?: string | null
+  address_line1?: string | null
+  area_locality?: string | null
+  postal_code?: string | null
+  landmark?: string | null
+  contact_phone?: string | null
   location_formatted?: string | null
   city?: string | null
   state?: string | null
@@ -41,6 +70,12 @@ export interface AdminApplication {
   id: string
   organization_name: string
   description: string | null
+  recipient_name?: string | null
+  address_line1?: string | null
+  area_locality?: string | null
+  postal_code?: string | null
+  landmark?: string | null
+  contact_phone?: string | null
   location_formatted?: string | null
   city?: string | null
   state?: string | null
@@ -62,6 +97,12 @@ export interface Wishlist {
   approximate_price: number | string
   address: string
   address_details?: string | null
+  recipient_name?: string | null
+  address_line1?: string | null
+  area_locality?: string | null
+  postal_code?: string | null
+  landmark?: string | null
+  contact_phone?: string | null
   location_place_id?: string | null
   location_formatted?: string | null
   city?: string | null
@@ -106,6 +147,12 @@ export interface UserClaimedWish {
   approximate_price: number | string
   address: string
   address_details?: string | null
+  recipient_name?: string | null
+  address_line1?: string | null
+  area_locality?: string | null
+  postal_code?: string | null
+  landmark?: string | null
+  contact_phone?: string | null
   location_formatted?: string | null
   city?: string | null
   state?: string | null
@@ -339,10 +386,24 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  getMyDeliveryAddress: () => request<DeliveryAddress | null>('/api/addresses/me'),
+
+  saveMyDeliveryAddress: (payload: DeliveryAddressInput) =>
+    request<DeliveryAddress>('/api/addresses/me', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteMyDeliveryAddress: () =>
+    request<void>('/api/addresses/me', {
+      method: 'DELETE',
+    }),
+
   applyAsOrganization: (payload: {
     organization_name: string
     description?: string
     location?: LocationData | null
+    delivery_address?: DeliveryAddressInput | null
   }) =>
     request<OrganizationApplication>('/api/organizations/apply', {
       method: 'POST',

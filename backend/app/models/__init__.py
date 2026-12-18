@@ -1,3 +1,4 @@
+from app.models.delivery_address import DeliveryAddress
 from app.models.organization_application import ApplicationStatus, OrganizationApplication
 from app.models.secret_santa import (
     EventParticipant,
@@ -14,6 +15,7 @@ from app.models.wishlist import WishStatus, Wishlist
 __all__ = [
     "User",
     "UserRole",
+    "DeliveryAddress",
     "OrganizationApplication",
     "ApplicationStatus",
     "Wishlist",

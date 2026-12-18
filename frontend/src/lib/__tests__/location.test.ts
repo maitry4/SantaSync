@@ -1,66 +1,26 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  extractLocationFromPlaceDetails,
   getPlaceDetails,
   LocationServiceError,
   searchLocations,
 } from '../location'
 
-describe('location service (Google Places API New)', () => {
+describe('location service (backend-proxied)', () => {
   afterEach(() => {
-    vi.unstubAllEnvs()
     vi.unstubAllGlobals()
   })
 
-  it('extracts structured location fields and omits coordinates in city mode', () => {
-    const raw = {
-      id: 'ChIJbU60yXAWrjsR4E9-UejD3_g',
-      formattedAddress: 'Bengaluru, Karnataka, India',
-      addressComponents: [
-        { longText: 'Bengaluru', types: ['locality', 'political'] },
-        { longText: 'Karnataka', types: ['administrative_area_level_1', 'political'] },
-        { longText: 'India', types: ['country', 'political'] },
-      ],
-      location: { latitude: 12.9716, longitude: 77.5946 },
-    }
-
-    const general = extractLocationFromPlaceDetails(raw, 'general')
-    expect(general).toEqual({
-      place_id: 'ChIJbU60yXAWrjsR4E9-UejD3_g',
-      formatted_address: 'Bengaluru, Karnataka, India',
-      city: 'Bengaluru',
-      state: 'Karnataka',
-      country: 'India',
-      latitude: 12.9716,
-      longitude: 77.5946,
-    })
-
-    const cityOnly = extractLocationFromPlaceDetails(raw, 'city')
-    expect(cityOnly.latitude).toBeUndefined()
-    expect(cityOnly.longitude).toBeUndefined()
-    expect(cityOnly.city).toBe('Bengaluru')
-  })
-
-  it('calls Places Autocomplete (New) with sessionToken and field mask', async () => {
-    vi.stubEnv('VITE_GOOGLE_PLACES_API_KEY', 'test-browser-key')
-    vi.stubEnv('VITE_LOCATION_PROVIDER_MODE', 'google')
-
+  it('calls backend /api/locations/autocomplete with credentials and no Google API key', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
-      json: async () => ({
-        suggestions: [
-          {
-            placePrediction: {
-              placeId: 'place-123',
-              text: { text: 'Bengaluru, Karnataka, India' },
-              structuredFormat: {
-                mainText: { text: 'Bengaluru' },
-                secondaryText: { text: 'Karnataka, India' },
-              },
-            },
-          },
-        ],
-      }),
+      json: async () => [
+        {
+          place_id: 'place-123',
+          primary_text: 'Bengaluru',
+          secondary_text: 'Karnataka, India',
+          full_text: 'Bengaluru, Karnataka, India',
+        },
+      ],
     })
     vi.stubGlobal('fetch', fetchMock)
 
@@ -79,25 +39,52 @@ describe('location service (Google Places API New)', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe('https://places.googleapis.com/v1/places:autocomplete')
-    expect(init.headers['X-Goog-Api-Key']).toBe('test-browser-key')
-    expect(init.headers['X-Goog-FieldMask']).toContain('suggestions.placePrediction.placeId')
+    expect(url).toMatch(/\/api\/locations\/autocomplete$/)
+    expect(init.credentials).toBe('include')
+    expect(init.headers['X-Goog-Api-Key']).toBeUndefined()
     expect(JSON.parse(init.body)).toEqual({
-      input: 'Beng',
-      sessionToken: 'session-abc',
-      includedPrimaryTypes: ['(cities)'],
+      query: 'Beng',
+      mode: 'city',
+      session_token: 'session-abc',
     })
   })
 
-  it('throws LocationServiceError when Google Places API returns an error', async () => {
-    vi.stubEnv('VITE_GOOGLE_PLACES_API_KEY', 'test-browser-key')
-    vi.stubEnv('VITE_LOCATION_PROVIDER_MODE', 'google')
+  it('calls backend /api/locations/details/{placeId} with credentials', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        place_id: 'place-123',
+        formatted_address: 'Indiranagar, Bengaluru, Karnataka 560038, India',
+        area_locality: 'Indiranagar',
+        city: 'Bengaluru',
+        state: 'Karnataka',
+        postal_code: '560038',
+        country: 'India',
+        latitude: 12.9784,
+        longitude: 77.6408,
+      }),
+    })
+    vi.stubGlobal('fetch', fetchMock)
 
+    const details = await getPlaceDetails('place-123', {
+      mode: 'address',
+      sessionToken: 'session-abc',
+    })
+
+    expect(details.city).toBe('Bengaluru')
+    expect(details.postal_code).toBe('560038')
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toMatch(/\/api\/locations\/details\/place-123\?mode=address&session_token=session-abc$/)
+    expect(init.credentials).toBe('include')
+  })
+
+  it('throws LocationServiceError when backend location endpoint fails', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue({
         ok: false,
-        status: 403,
+        status: 503,
+        json: async () => ({ detail: 'Location search service is temporarily unavailable.' }),
       }),
     )
 

@@ -15,6 +15,12 @@ class WishlistOut(BaseModel):
     approximate_price: Decimal
     address: str
     address_details: str | None = None
+    recipient_name: str | None = None
+    address_line1: str | None = None
+    area_locality: str | None = None
+    postal_code: str | None = None
+    landmark: str | None = None
+    contact_phone: str | None = None
     location_place_id: str | None = None
     location_formatted: str | None = None
     city: str | None = None
@@ -83,6 +89,12 @@ class UserClaimedWishOut(BaseModel):
     approximate_price: Decimal
     address: str
     address_details: str | None = None
+    recipient_name: str | None = None
+    address_line1: str | None = None
+    area_locality: str | None = None
+    postal_code: str | None = None
+    landmark: str | None = None
+    contact_phone: str | None = None
     location_formatted: str | None = None
     city: str | None = None
     state: str | None = None

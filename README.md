@@ -154,6 +154,8 @@ SantaSync/
 - `GET /api/health` — Health check (Public)
 - `GET /api/auth/me` — Current user & organization application status (Authenticated)
 - `PATCH /api/auth/profile` — Update optional participant city & `show_city_to_participants` privacy toggle (Authenticated)
+- `GET /api/addresses/me`, `PUT /api/addresses/me`, `DELETE /api/addresses/me` — Get, save/update, or delete own complete private delivery address (Authenticated)
+- `POST /api/locations/autocomplete`, `GET /api/locations/details/{place_id}` — Backend-proxied Google Places (New) search & details (Authenticated; API key stays on server)
 - `POST /api/auth/logout` — Clear session cookie (Public)
 - `POST /api/auth/dev-login` — Local dev sign-in (only registered when `ENV=development` and `AUTH_PROVIDER=dev`)
 
@@ -263,33 +265,33 @@ Open `http://localhost:5173` in your browser (API docs at `http://localhost:8000
 | `MAX_UPLOAD_SIZE_BYTES` | `5242880` | Max upload size (5 MB) |
 | `S3_BUCKET_NAME` | `""` | AWS S3 bucket name (prod) |
 | `S3_REGION` | `""` | AWS S3 region (prod) |
-| `GOOGLE_PLACES_SERVER_API_KEY` | `""` | Optional server-side Google Places key (never exposed to frontend or stored in DB) |
+| `GOOGLE_MAPS_API_KEY` | `""` | Server-side Google Maps / Places API (New) key (never exposed to frontend or stored in DB) |
+| `LOCATION_PROVIDER_MODE` | `mock` | `google` (live Google Places API via backend) or `mock` (built-in local dataset without an API key) |
 
 ### Frontend (`frontend/.env`)
 | Variable | Default / Example | Description |
 | --- | --- | --- |
 | `VITE_API_BASE_URL` | `http://localhost:8000` | FastAPI backend base URL |
 | `VITE_AUTH_MODE` | `dev` | `dev` or `cognito` |
-| `VITE_GOOGLE_PLACES_API_KEY` | `""` | Google Places API (New) browser key (restrict by HTTP referrer & Places API (New)) |
-| `VITE_LOCATION_PROVIDER_MODE` | `mock` | `google` (live Google Places API) or `mock` (built-in local dataset without an API key) |
 
 ---
 
-## Location Search & Selection (Google Places API New)
+## Location Search & Complete Delivery Addresses
 
-SantaSync includes a reusable **Location Search and Selection** feature powered by **Google Places API (New) Autocomplete** (`places:autocomplete`) and **Place Details** (`places/{placeId}`), implemented in `frontend/src/lib/location.ts` and `frontend/src/components/ui/LocationSelector.tsx`:
+SantaSync uses a **backend-proxied** location search powered by **Google Places API (New)** (`backend/app/services/location_service.py` and `backend/app/api/routes/locations.py`) together with persistent **complete delivery addresses** (`backend/app/models/delivery_address.py` and `backend/app/api/routes/addresses.py`):
 
-- **Where it is used**:
-  - **Secret Santa Event Creation (`CreateEventPage.tsx`)**: Optional exchange location (city, locality, or venue) displayed on `EventDashboardPage.tsx`, `InvitePreviewPage.tsx`, and `UserDashboardPage.tsx`.
-  - **Participant Profile (`UserDashboardPage.tsx`)**: Optional city-only selector (`mode="city"`) with an opt-in `show_city_to_participants` toggle. Coordinates and street addresses are never stored or shared on user profiles.
-  - **Organization Registration (`UserDashboardPage.tsx` & `AdminDashboardPage.tsx`)**: Optional organization city/location stored on `organization_applications` and shown in the admin review queue.
-  - **Charitable Wish Creation & Browsing (`OrganizationDashboardPage.tsx` & `UserDashboardPage.tsx`)**: Address autocomplete (`mode="address"`) helps fill city/region metadata while preserving the required full `address` and optional `address_details` (house/flat number, landmark, postal code, recipient instructions).
-- **Session Tokens, Debouncing & Field Masking**: `LocationSelector` debounces input (`320ms`), cancels stale requests with `AbortController`, reuses one `crypto.randomUUID()` session token per search session, passes it to Place Details on selection, and requests only needed fields via `X-Goog-FieldMask`.
-- **Privacy & Security**:
-  - No automatic browser geolocation (`navigator.geolocation`) is requested.
-  - Full charitable delivery addresses (`address`, `address_details`) are omitted from `GET /api/wishes/available` (`PublicWishOut`, which only shows city/region `location_display`) and are returned only to the owning organization (`WishlistOut`) and the user who claimed the wish (`UserClaimedWishOut`).
-  - Restrict `VITE_GOOGLE_PLACES_API_KEY` in Google Cloud Console by **HTTP referrer** (e.g. `http://localhost:5173/*`, production domain) and **API restrictions** (`Places API (New)` only).
-- **Running Locally Without a Google API Key**: Set `VITE_LOCATION_PROVIDER_MODE=mock` in `frontend/.env` (the default in `frontend/.env.example`) and leave `VITE_GOOGLE_PLACES_API_KEY` blank to use the built-in local city/venue dataset.
+- **Why the API key is backend-only**:
+  - `GOOGLE_MAPS_API_KEY` lives exclusively in `backend/.env` and is **never** placed in `frontend/.env`, browser JavaScript, build artifacts, or API responses.
+  - All autocomplete (`POST /api/locations/autocomplete`) and place-details (`GET /api/locations/details/{place_id}`) requests go from the frontend (`frontend/src/lib/location.ts`) to FastAPI with session cookies, and FastAPI calls Google Places API (New) server-side.
+  - In Google Cloud Console, restrict `GOOGLE_MAPS_API_KEY` by **API restrictions** (`Places API (New)` only) and **Application restrictions** (your backend server IP addresses in production).
+- **Complete Delivery Addresses**:
+  - Every user and organization can save and update their complete delivery address (`recipient_name`, `address_line1`, `area_locality`, `city`, `state`, `postal_code`, `country`, optional `landmark`, and `phone`) via `DeliveryAddressForm` (`frontend/src/components/ui/DeliveryAddressForm.tsx`) backed by PostgreSQL table `delivery_addresses`.
+  - Organizations can save a default delivery address on `OrganizationDashboardPage.tsx` (which pre-fills new wish requests) and include complete delivery addresses on each wish (`wishlists`).
+- **Privacy & Access Control**:
+  - Users can only view or modify their own `delivery_addresses` record (`/api/addresses/me`).
+  - Secret Santa participants never see each other's home delivery addresses (only opt-in city when `show_city_to_participants` is enabled).
+  - Unclaimed wishes (`GET /api/wishes/available`) expose only non-sensitive city/region (`city`, `state`, `country`, `location_display`). The organization's complete delivery address (`recipient_name`, `address_line1`, `area_locality`, `postal_code`, `landmark`, `contact_phone`, `address_details`) is revealed only to the user who claims that wish (`POST /api/wishes/{id}/claim` and `GET /api/wishes/my-claims`).
+- **Running Locally Without a Google Maps API Key**: Set `LOCATION_PROVIDER_MODE=mock` in `backend/.env` (the default in `backend/.env.example`) and leave `GOOGLE_MAPS_API_KEY` blank to use the built-in backend mock dataset.
 
 ---
 

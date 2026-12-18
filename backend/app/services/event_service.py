@@ -838,7 +838,7 @@ def complete_event(db: Session, event_id: uuid.UUID, host_user: User) -> EventSu
         select(SecretSantaEvent)
         .options(joinedload(SecretSantaEvent.host_user))
         .where(SecretSantaEvent.id == event_id)
-        .with_for_update()
+        .with_for_update(of=SecretSantaEvent)
     )
     if event is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Secret Santa event not found.")

@@ -34,8 +34,9 @@ class Settings(BaseSettings):
     S3_BUCKET_NAME: str = ""
     S3_REGION: str = ""
 
-    # Optional server-side Google Places key (never exposed to frontend or stored in DB)
-    GOOGLE_PLACES_SERVER_API_KEY: str = ""
+    # Server-side Google Maps / Places API key (never exposed to frontend or stored in DB)
+    GOOGLE_MAPS_API_KEY: str = ""
+    LOCATION_PROVIDER_MODE: Literal["google", "mock"] = "mock"
 
     @field_validator("CORS_ORIGINS", "ADMIN_EMAILS", mode="before")
     @classmethod

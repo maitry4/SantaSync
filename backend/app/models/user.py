@@ -48,6 +48,12 @@ class User(Base):
         uselist=False,
         cascade="all, delete-orphan",
     )
+    delivery_address: Mapped["DeliveryAddress | None"] = relationship(
+        "DeliveryAddress",
+        back_populates="user",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
     wishlists: Mapped[list["Wishlist"]] = relationship(
         "Wishlist",
         foreign_keys="[Wishlist.organization_user_id]",

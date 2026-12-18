@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import DashboardLayout from '../components/layout/DashboardLayout'
+import DeliveryAddressForm, { EMPTY_DELIVERY_ADDRESS } from '../components/ui/DeliveryAddressForm'
 import LocationSelector from '../components/ui/LocationSelector'
 import { useAuth } from '../context/AuthContext'
 import {
   API_BASE_URL,
   api,
   ApiError,
+  type DeliveryAddressInput,
   type LocationData,
   type PublicWish,
   type SecretSantaEvent,
@@ -60,10 +62,21 @@ export default function UserDashboardPage() {
 
   const [orgName, setOrgName] = useState('')
   const [orgDescription, setOrgDescription] = useState('')
-  const [orgLocation, setOrgLocation] = useState<LocationData | null>(null)
+  const [orgDeliveryAddress, setOrgDeliveryAddress] = useState<DeliveryAddressInput>({
+    ...EMPTY_DELIVERY_ADDRESS,
+  })
   const [submitting, setSubmitting] = useState(false)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+
+  // Saved personal delivery address state
+  const [myDeliveryAddress, setMyDeliveryAddress] = useState<DeliveryAddressInput>({
+    ...EMPTY_DELIVERY_ADDRESS,
+  })
+  const [hasSavedDeliveryAddress, setHasSavedDeliveryAddress] = useState(false)
+  const [savingAddress, setSavingAddress] = useState(false)
+  const [addressMsg, setAddressMsg] = useState<string | null>(null)
+  const [addressError, setAddressError] = useState<string | null>(null)
 
   // Participant city profile state
   const [profileLocation, setProfileLocation] = useState<LocationData | null>(null)
@@ -126,6 +139,31 @@ export default function UserDashboardPage() {
     }
     void loadEvents()
     void loadWishes()
+    void (async () => {
+      try {
+        const addr = await api.getMyDeliveryAddress()
+        if (active && addr) {
+          setMyDeliveryAddress({
+            recipient_name: addr.recipient_name,
+            address_line1: addr.address_line1,
+            area_locality: addr.area_locality,
+            city: addr.city,
+            state: addr.state,
+            postal_code: addr.postal_code,
+            country: addr.country,
+            landmark: addr.landmark ?? '',
+            phone: addr.phone,
+            place_id: addr.place_id ?? null,
+            formatted_address: addr.formatted_address ?? null,
+            latitude: addr.latitude ?? null,
+            longitude: addr.longitude ?? null,
+          })
+          setHasSavedDeliveryAddress(true)
+        }
+      } catch {
+        // Keep empty form if address cannot be loaded
+      }
+    })()
     return () => {
       active = false
     }
@@ -199,6 +237,37 @@ export default function UserDashboardPage() {
     }
   }
 
+  const handleSaveMyDeliveryAddress = async (e: FormEvent) => {
+    e.preventDefault()
+    setAddressMsg(null)
+    setAddressError(null)
+    setSavingAddress(true)
+    try {
+      const saved = await api.saveMyDeliveryAddress(myDeliveryAddress)
+      setMyDeliveryAddress({
+        recipient_name: saved.recipient_name,
+        address_line1: saved.address_line1,
+        area_locality: saved.area_locality,
+        city: saved.city,
+        state: saved.state,
+        postal_code: saved.postal_code,
+        country: saved.country,
+        landmark: saved.landmark ?? '',
+        phone: saved.phone,
+        place_id: saved.place_id ?? null,
+        formatted_address: saved.formatted_address ?? null,
+        latitude: saved.latitude ?? null,
+        longitude: saved.longitude ?? null,
+      })
+      setHasSavedDeliveryAddress(true)
+      setAddressMsg('Your complete delivery address has been saved.')
+    } catch (err) {
+      setAddressError(err instanceof ApiError ? err.message : 'Failed to save delivery address.')
+    } finally {
+      setSavingAddress(false)
+    }
+  }
+
   const handleApply = async (e: FormEvent) => {
     e.preventDefault()
     setErrorMsg(null)
@@ -209,13 +278,13 @@ export default function UserDashboardPage() {
       await api.applyAsOrganization({
         organization_name: orgName.trim(),
         description: orgDescription.trim() || undefined,
-        location: orgLocation,
+        delivery_address: orgDeliveryAddress,
       })
       await refreshMe()
       setSuccessMsg('Your organization application has been submitted and is pending admin review.')
       setOrgName('')
       setOrgDescription('')
-      setOrgLocation(null)
+      setOrgDeliveryAddress({ ...EMPTY_DELIVERY_ADDRESS })
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Failed to submit application.')
     } finally {
@@ -523,14 +592,42 @@ export default function UserDashboardPage() {
                     </span>
                   </div>
                   <p className="mt-1 font-display text-base font-bold text-cocoa">{claim.title}</p>
-                  <p className="mt-1 text-xs text-cocoa/80">
-                    <strong>Delivery Address:</strong> {claim.address}
-                  </p>
-                  {claim.address_details && (
-                    <p className="mt-1 text-xs text-cocoa/75">
-                      <strong>Address Details:</strong> {claim.address_details}
-                    </p>
-                  )}
+                  <div className="mt-2 rounded-xl bg-white/80 p-3 text-xs text-cocoa">
+                    <p className="font-display font-bold text-cocoa">Complete Delivery Address</p>
+                    {claim.address_line1 ? (
+                      <div className="mt-1 space-y-0.5 text-cocoa/85">
+                        {claim.recipient_name && (
+                          <p>
+                            <strong>Recipient:</strong> {claim.recipient_name}
+                          </p>
+                        )}
+                        <p>{claim.address_line1}</p>
+                        <p>
+                          {[claim.area_locality, claim.city, claim.state, claim.postal_code]
+                            .filter(Boolean)
+                            .join(', ')}
+                        </p>
+                        {claim.country && <p>{claim.country}</p>}
+                        {claim.landmark && (
+                          <p>
+                            <strong>Landmark:</strong> {claim.landmark}
+                          </p>
+                        )}
+                        {claim.contact_phone && (
+                          <p>
+                            <strong>Phone:</strong> {claim.contact_phone}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="mt-1 text-cocoa/85">{claim.address}</p>
+                    )}
+                    {claim.address_details && (
+                      <p className="mt-1 text-cocoa/75">
+                        <strong>Instructions:</strong> {claim.address_details}
+                      </p>
+                    )}
+                  </div>
                   {claim.expected_delivery_date && (
                     <p className="mt-1 text-xs text-cocoa/80">
                       <strong>Expected Delivery:</strong> {formatDate(claim.expected_delivery_date)}
@@ -542,6 +639,52 @@ export default function UserDashboardPage() {
             </div>
           </div>
         )}
+      </section>
+
+      {/* My Private Delivery Address Section */}
+      <section
+        aria-labelledby="my-delivery-address-heading"
+        className="mt-10 rounded-3xl bg-cream p-6 shadow-md md:p-8"
+        style={{ boxShadow: '0 8px 18px rgba(90, 50, 30, 0.14)' }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 id="my-delivery-address-heading" className="font-display text-2xl font-bold text-cocoa">
+              My Delivery Address
+            </h2>
+            <p className="mt-1 text-base text-cocoa/80">
+              Save your complete delivery address privately. It is never shown to Secret Santa co-participants.
+            </p>
+          </div>
+          {hasSavedDeliveryAddress && (
+            <span className="rounded-full bg-emerald-100 px-3 py-1 font-display text-xs font-bold text-emerald-800">
+              Saved
+            </span>
+          )}
+        </div>
+
+        {addressMsg && (
+          <div className="mt-4 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            {addressMsg}
+          </div>
+        )}
+
+        {addressError && (
+          <div className="mt-4 rounded-2xl border border-xmasred/40 bg-xmasred/10 px-4 py-3 text-sm text-xmasdeep">
+            {addressError}
+          </div>
+        )}
+
+        <div className="mt-5">
+          <DeliveryAddressForm
+            idPrefix="user-delivery"
+            value={myDeliveryAddress}
+            onChange={setMyDeliveryAddress}
+            onSubmit={handleSaveMyDeliveryAddress}
+            submitting={savingAddress}
+            submitLabel={hasSavedDeliveryAddress ? 'Update Delivery Address' : 'Save Delivery Address'}
+          />
+        </div>
       </section>
 
       {/* Participant City & Privacy Preferences */}
@@ -647,12 +790,24 @@ export default function UserDashboardPage() {
         {application ? (
           <div className="mt-5 rounded-2xl border border-cocoa/10 bg-parchment/70 p-5">
             <p className="font-display text-lg font-bold text-cocoa">{application.organization_name}</p>
-            {(application.location_formatted || application.city) && (
+            {(application.address_line1 || application.location_formatted || application.city) && (
               <p className="mt-1 text-sm text-cocoa/80">
-                Location:{' '}
+                Address:{' '}
                 <strong>
-                  {application.location_formatted ||
-                    [application.city, application.state, application.country].filter(Boolean).join(', ')}
+                  {application.address_line1
+                    ? [
+                        application.recipient_name,
+                        application.address_line1,
+                        application.area_locality,
+                        application.city,
+                        application.state,
+                        application.postal_code,
+                        application.country,
+                      ]
+                        .filter(Boolean)
+                        .join(', ')
+                    : application.location_formatted ||
+                      [application.city, application.state, application.country].filter(Boolean).join(', ')}
                 </strong>
               </p>
             )}
@@ -706,15 +861,13 @@ export default function UserDashboardPage() {
               />
             </div>
 
-            <LocationSelector
-              id="org-location"
-              label="Organization City / Location"
-              mode="general"
-              value={orgLocation}
-              onChange={setOrgLocation}
-              placeholder="Search your organization's city or location..."
-              helperText="Helps supporters know which city or region your organization serves."
-            />
+            <div className="md:col-span-2">
+              <DeliveryAddressForm
+                idPrefix="org-apply-addr"
+                value={orgDeliveryAddress}
+                onChange={setOrgDeliveryAddress}
+              />
+            </div>
 
             <div>
               <button

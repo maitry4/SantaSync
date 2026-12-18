@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import DashboardLayout from '../components/layout/DashboardLayout'
-import LocationSelector from '../components/ui/LocationSelector'
-import { API_BASE_URL, api, ApiError, type LocationData, type WishStatus, type Wishlist } from '../lib/api'
+import DeliveryAddressForm, { EMPTY_DELIVERY_ADDRESS } from '../components/ui/DeliveryAddressForm'
+import {
+  API_BASE_URL,
+  api,
+  ApiError,
+  type DeliveryAddressInput,
+  type WishStatus,
+  type Wishlist,
+} from '../lib/api'
 import { formatCurrency, formatDate } from '../lib/format'
 
 const MAX_WISHES = 100
@@ -16,11 +23,21 @@ export default function OrganizationDashboardPage() {
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [approximatePrice, setApproximatePrice] = useState('1000')
-  const [address, setAddress] = useState('')
+  const [wishAddress, setWishAddress] = useState<DeliveryAddressInput>({
+    ...EMPTY_DELIVERY_ADDRESS,
+  })
   const [addressDetails, setAddressDetails] = useState('')
-  const [wishLocation, setWishLocation] = useState<LocationData | null>(null)
   const [imageFile, setImageFile] = useState<File | null>(null)
   const [fileInputKey, setFileInputKey] = useState(0)
+
+  // Saved organization delivery address
+  const [orgSavedAddress, setOrgSavedAddress] = useState<DeliveryAddressInput>({
+    ...EMPTY_DELIVERY_ADDRESS,
+  })
+  const [hasOrgSavedAddress, setHasOrgSavedAddress] = useState(false)
+  const [savingOrgAddr, setSavingOrgAddr] = useState(false)
+  const [orgAddrMsg, setOrgAddrMsg] = useState<string | null>(null)
+  const [orgAddrErr, setOrgAddrErr] = useState<string | null>(null)
 
   const [submitting, setSubmitting] = useState(false)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
@@ -36,8 +53,10 @@ export default function OrganizationDashboardPage() {
   const [editDesc, setEditDesc] = useState('')
   const [editPrice, setEditPrice] = useState('')
   const [editAddress, setEditAddress] = useState('')
+  const [editWishAddress, setEditWishAddress] = useState<DeliveryAddressInput>({
+    ...EMPTY_DELIVERY_ADDRESS,
+  })
   const [editAddressDetails, setEditAddressDetails] = useState('')
-  const [editLocation, setEditLocation] = useState<LocationData | null>(null)
   const [editImage, setEditImage] = useState<File | null>(null)
   const [savingEdit, setSavingEdit] = useState(false)
 
@@ -62,7 +81,66 @@ export default function OrganizationDashboardPage() {
 
   useEffect(() => {
     void loadWishlists()
+    void (async () => {
+      try {
+        const saved = await api.getMyDeliveryAddress()
+        if (saved) {
+          const mapped: DeliveryAddressInput = {
+            recipient_name: saved.recipient_name,
+            address_line1: saved.address_line1,
+            area_locality: saved.area_locality,
+            city: saved.city,
+            state: saved.state,
+            postal_code: saved.postal_code,
+            country: saved.country,
+            landmark: saved.landmark ?? '',
+            phone: saved.phone,
+            place_id: saved.place_id ?? null,
+            formatted_address: saved.formatted_address ?? null,
+            latitude: saved.latitude ?? null,
+            longitude: saved.longitude ?? null,
+          }
+          setOrgSavedAddress(mapped)
+          setWishAddress(mapped)
+          setHasOrgSavedAddress(true)
+        }
+      } catch {
+        // Ignore if no saved address yet
+      }
+    })()
   }, [loadWishlists])
+
+  const handleSaveOrgAddress = async (e: FormEvent) => {
+    e.preventDefault()
+    setOrgAddrMsg(null)
+    setOrgAddrErr(null)
+    setSavingOrgAddr(true)
+    try {
+      const saved = await api.saveMyDeliveryAddress(orgSavedAddress)
+      const mapped: DeliveryAddressInput = {
+        recipient_name: saved.recipient_name,
+        address_line1: saved.address_line1,
+        area_locality: saved.area_locality,
+        city: saved.city,
+        state: saved.state,
+        postal_code: saved.postal_code,
+        country: saved.country,
+        landmark: saved.landmark ?? '',
+        phone: saved.phone,
+        place_id: saved.place_id ?? null,
+        formatted_address: saved.formatted_address ?? null,
+        latitude: saved.latitude ?? null,
+        longitude: saved.longitude ?? null,
+      }
+      setOrgSavedAddress(mapped)
+      setHasOrgSavedAddress(true)
+      setOrgAddrMsg('Organization delivery address saved.')
+    } catch (err) {
+      setOrgAddrErr(err instanceof ApiError ? err.message : 'Failed to save delivery address.')
+    } finally {
+      setSavingOrgAddr(false)
+    }
+  }
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] ?? null
@@ -88,18 +166,23 @@ export default function OrganizationDashboardPage() {
         formData.append('description', description.trim())
       }
       formData.append('approximate_price', String(priceNum))
-      formData.append('address', address.trim())
+      formData.append('recipient_name', wishAddress.recipient_name.trim())
+      formData.append('address_line1', wishAddress.address_line1.trim())
+      formData.append('area_locality', wishAddress.area_locality.trim())
+      formData.append('location_city', wishAddress.city.trim())
+      formData.append('location_state', wishAddress.state.trim())
+      formData.append('postal_code', wishAddress.postal_code.trim())
+      formData.append('location_country', wishAddress.country.trim())
+      if (wishAddress.landmark?.trim()) {
+        formData.append('landmark', wishAddress.landmark.trim())
+      }
+      formData.append('contact_phone', wishAddress.phone.trim())
+      if (wishAddress.place_id) formData.append('location_place_id', wishAddress.place_id)
+      if (wishAddress.formatted_address) formData.append('location_formatted', wishAddress.formatted_address)
+      if (wishAddress.latitude != null) formData.append('location_latitude', String(wishAddress.latitude))
+      if (wishAddress.longitude != null) formData.append('location_longitude', String(wishAddress.longitude))
       if (addressDetails.trim()) {
         formData.append('address_details', addressDetails.trim())
-      }
-      if (wishLocation) {
-        if (wishLocation.place_id) formData.append('location_place_id', wishLocation.place_id)
-        if (wishLocation.formatted_address) formData.append('location_formatted', wishLocation.formatted_address)
-        if (wishLocation.city) formData.append('location_city', wishLocation.city)
-        if (wishLocation.state) formData.append('location_state', wishLocation.state)
-        if (wishLocation.country) formData.append('location_country', wishLocation.country)
-        if (wishLocation.latitude != null) formData.append('location_latitude', String(wishLocation.latitude))
-        if (wishLocation.longitude != null) formData.append('location_longitude', String(wishLocation.longitude))
       }
       if (imageFile) {
         formData.append('image', imageFile)
@@ -110,9 +193,7 @@ export default function OrganizationDashboardPage() {
       setTitle('')
       setDescription('')
       setApproximatePrice('1000')
-      setAddress('')
       setAddressDetails('')
-      setWishLocation(null)
       setImageFile(null)
       setFileInputKey((k) => k + 1)
       await loadWishlists()
@@ -130,19 +211,21 @@ export default function OrganizationDashboardPage() {
     setEditPrice(String(wish.approximate_price))
     setEditAddress(wish.address)
     setEditAddressDetails(wish.address_details ?? '')
-    if (wish.location_place_id || wish.location_formatted || wish.city) {
-      setEditLocation({
-        place_id: wish.location_place_id ?? null,
-        formatted_address: wish.location_formatted ?? null,
-        city: wish.city ?? null,
-        state: wish.state ?? null,
-        country: wish.country ?? null,
-        latitude: wish.latitude ?? null,
-        longitude: wish.longitude ?? null,
-      })
-    } else {
-      setEditLocation(null)
-    }
+    setEditWishAddress({
+      recipient_name: wish.recipient_name ?? '',
+      address_line1: wish.address_line1 ?? '',
+      area_locality: wish.area_locality ?? '',
+      city: wish.city ?? '',
+      state: wish.state ?? '',
+      postal_code: wish.postal_code ?? '',
+      country: wish.country ?? 'India',
+      landmark: wish.landmark ?? '',
+      phone: wish.contact_phone ?? '',
+      place_id: wish.location_place_id ?? null,
+      formatted_address: wish.location_formatted ?? null,
+      latitude: wish.latitude ?? null,
+      longitude: wish.longitude ?? null,
+    })
     setEditImage(null)
     setErrorMsg(null)
     setSuccessMsg(null)
@@ -163,19 +246,34 @@ export default function OrganizationDashboardPage() {
       formData.append('title', editTitle.trim())
       formData.append('description', editDesc.trim())
       formData.append('approximate_price', String(priceNum))
-      formData.append('address', editAddress.trim())
+      const composedEditAddress =
+        editWishAddress.address_line1.trim() && editWishAddress.city.trim()
+          ? [
+              editWishAddress.recipient_name.trim(),
+              editWishAddress.address_line1.trim(),
+              editWishAddress.area_locality.trim(),
+              editWishAddress.city.trim(),
+              `${editWishAddress.state.trim()} ${editWishAddress.postal_code.trim()}`.trim(),
+              editWishAddress.country.trim(),
+            ]
+              .filter(Boolean)
+              .join(', ')
+          : editAddress.trim()
+      formData.append('address', composedEditAddress)
       formData.append('address_details', editAddressDetails.trim())
-      if (editLocation) {
-        if (editLocation.place_id) formData.append('location_place_id', editLocation.place_id)
-        if (editLocation.formatted_address) formData.append('location_formatted', editLocation.formatted_address)
-        if (editLocation.city) formData.append('location_city', editLocation.city)
-        if (editLocation.state) formData.append('location_state', editLocation.state)
-        if (editLocation.country) formData.append('location_country', editLocation.country)
-        if (editLocation.latitude != null) formData.append('location_latitude', String(editLocation.latitude))
-        if (editLocation.longitude != null) formData.append('location_longitude', String(editLocation.longitude))
-      } else {
-        formData.append('clear_location', 'true')
-      }
+      if (editWishAddress.recipient_name.trim()) formData.append('recipient_name', editWishAddress.recipient_name.trim())
+      if (editWishAddress.address_line1.trim()) formData.append('address_line1', editWishAddress.address_line1.trim())
+      if (editWishAddress.area_locality.trim()) formData.append('area_locality', editWishAddress.area_locality.trim())
+      if (editWishAddress.city.trim()) formData.append('location_city', editWishAddress.city.trim())
+      if (editWishAddress.state.trim()) formData.append('location_state', editWishAddress.state.trim())
+      if (editWishAddress.postal_code.trim()) formData.append('postal_code', editWishAddress.postal_code.trim())
+      if (editWishAddress.country.trim()) formData.append('location_country', editWishAddress.country.trim())
+      formData.append('landmark', editWishAddress.landmark?.trim() ?? '')
+      if (editWishAddress.phone.trim()) formData.append('contact_phone', editWishAddress.phone.trim())
+      if (editWishAddress.place_id) formData.append('location_place_id', editWishAddress.place_id)
+      if (editWishAddress.formatted_address) formData.append('location_formatted', editWishAddress.formatted_address)
+      if (editWishAddress.latitude != null) formData.append('location_latitude', String(editWishAddress.latitude))
+      if (editWishAddress.longitude != null) formData.append('location_longitude', String(editWishAddress.longitude))
       if (editImage) {
         formData.append('image', editImage)
       }
@@ -318,41 +416,31 @@ export default function OrganizationDashboardPage() {
                 />
               </div>
 
-              <LocationSelector
-                id="wishlist-location-search"
-                label="Search Delivery Area / Address"
-                mode="address"
-                value={wishLocation}
-                onChange={(loc) => {
-                  setWishLocation(loc)
-                  if (loc?.formatted_address && (!address.trim() || address === wishLocation?.formatted_address)) {
-                    setAddress(loc.formatted_address)
-                  }
-                }}
-                placeholder="Search street, landmark, or area..."
-                helperText="Select a place to auto-fill the city and base address, then refine the full delivery address below."
-              />
-
-              <div>
-                <label htmlFor="wishlist-address" className="block font-display text-sm font-bold text-cocoa">
-                  Full Delivery Address <span className="text-xmasred">*</span>
-                </label>
-                <input
-                  id="wishlist-address"
-                  type="text"
-                  required
-                  minLength={5}
-                  maxLength={500}
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="Building / street address, city, and postal code for delivery"
-                  className="mt-1 w-full rounded-xl border border-cocoa/20 bg-white px-3.5 py-2.5 text-base text-cocoa focus:border-xmasred focus:outline-none"
+              <div className="rounded-2xl border border-cocoa/10 bg-parchment/50 p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-display text-sm font-bold text-cocoa">
+                    Wish Delivery Address
+                  </p>
+                  {hasOrgSavedAddress && (
+                    <button
+                      type="button"
+                      onClick={() => setWishAddress(orgSavedAddress)}
+                      className="rounded-full border border-cocoa/20 bg-white px-3 py-1 font-display text-xs font-bold text-cocoa hover:border-xmasred hover:text-xmasred"
+                    >
+                      Use Saved Org Address
+                    </button>
+                  )}
+                </div>
+                <DeliveryAddressForm
+                  idPrefix="wish-addr"
+                  value={wishAddress}
+                  onChange={setWishAddress}
                 />
               </div>
 
               <div>
                 <label htmlFor="wishlist-address-details" className="block font-display text-sm font-bold text-cocoa">
-                  House / Flat No., Landmark & Recipient Instructions{' '}
+                  Additional Delivery Instructions{' '}
                   <span className="font-hand font-normal text-cocoa/70">(optional)</span>
                 </label>
                 <input
@@ -492,32 +580,18 @@ export default function OrganizationDashboardPage() {
                       className="w-full rounded-xl border border-cocoa/20 bg-white px-3 py-2 text-sm text-cocoa"
                       placeholder="Description (optional)"
                     />
-                    <LocationSelector
-                      id={`edit-location-${item.id}`}
-                      label="Search Delivery Area / Address"
-                      mode="address"
-                      value={editLocation}
-                      onChange={(loc) => {
-                        setEditLocation(loc)
-                        if (loc?.formatted_address && (!editAddress.trim() || editAddress === editLocation?.formatted_address)) {
-                          setEditAddress(loc.formatted_address)
-                        }
-                      }}
-                      placeholder="Search street, landmark, or area..."
-                    />
-                    <input
-                      type="text"
-                      value={editAddress}
-                      onChange={(e) => setEditAddress(e.target.value)}
-                      className="w-full rounded-xl border border-cocoa/20 bg-white px-3 py-2 text-sm text-cocoa"
-                      placeholder="Full delivery address"
+                    <DeliveryAddressForm
+                      idPrefix={`edit-wish-${item.id}`}
+                      value={editWishAddress}
+                      onChange={setEditWishAddress}
+                      showLocationSearch={false}
                     />
                     <input
                       type="text"
                       value={editAddressDetails}
                       onChange={(e) => setEditAddressDetails(e.target.value)}
                       className="w-full rounded-xl border border-cocoa/20 bg-white px-3 py-2 text-sm text-cocoa"
-                      placeholder="House/flat no., landmark, postal code, instructions (optional)"
+                      placeholder="Additional delivery instructions (optional)"
                     />
                     <input
                       type="file"
@@ -647,6 +721,52 @@ export default function OrganizationDashboardPage() {
           )}
         </section>
       </div>
+
+      {/* Organization Default Delivery Address */}
+      <section
+        aria-labelledby="org-saved-address-heading"
+        className="mt-10 rounded-3xl bg-cream p-6 shadow-md md:p-8"
+        style={{ boxShadow: '0 8px 18px rgba(90, 50, 30, 0.14)' }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 id="org-saved-address-heading" className="font-display text-2xl font-bold text-cocoa">
+              Organization Delivery Address
+            </h2>
+            <p className="mt-1 text-sm text-cocoa/80">
+              Save your organization’s complete delivery address so it pre-fills new wish requests.
+              Full addresses are only revealed to supporters who claim a wish.
+            </p>
+          </div>
+          {hasOrgSavedAddress && (
+            <span className="rounded-full bg-emerald-100 px-3 py-1 font-display text-xs font-bold text-emerald-800">
+              Saved
+            </span>
+          )}
+        </div>
+
+        {orgAddrMsg && (
+          <div className="mt-4 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-900">
+            {orgAddrMsg}
+          </div>
+        )}
+        {orgAddrErr && (
+          <div className="mt-4 rounded-2xl border border-xmasred/40 bg-xmasred/10 px-4 py-3 text-sm font-bold text-xmasdeep">
+            {orgAddrErr}
+          </div>
+        )}
+
+        <div className="mt-5">
+          <DeliveryAddressForm
+            idPrefix="org-default-addr"
+            value={orgSavedAddress}
+            onChange={setOrgSavedAddress}
+            onSubmit={handleSaveOrgAddress}
+            submitting={savingOrgAddr}
+            submitLabel={hasOrgSavedAddress ? 'Update Organization Address' : 'Save Organization Address'}
+          />
+        </div>
+      </section>
     </DashboardLayout>
   )
 }

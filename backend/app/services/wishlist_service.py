@@ -29,6 +29,12 @@ def _to_wishlist_out(wish: Wishlist) -> WishlistOut:
         approximate_price=wish.approximate_price,
         address=wish.address,
         address_details=wish.address_details,
+        recipient_name=wish.recipient_name,
+        address_line1=wish.address_line1,
+        area_locality=wish.area_locality,
+        postal_code=wish.postal_code,
+        landmark=wish.landmark,
+        contact_phone=wish.contact_phone,
         location_place_id=wish.location_place_id,
         location_formatted=wish.location_formatted,
         city=wish.city,
@@ -87,6 +93,12 @@ def _to_user_claimed_out(wish: Wishlist) -> UserClaimedWishOut:
         approximate_price=wish.approximate_price,
         address=wish.address,
         address_details=wish.address_details,
+        recipient_name=wish.recipient_name,
+        address_line1=wish.address_line1,
+        area_locality=wish.area_locality,
+        postal_code=wish.postal_code,
+        landmark=wish.landmark,
+        contact_phone=wish.contact_phone,
         location_formatted=wish.location_formatted,
         city=wish.city,
         state=wish.state,
@@ -108,6 +120,12 @@ def create_wishlist(
     approximate_price: Decimal,
     address: str,
     address_details: str | None = None,
+    recipient_name: str | None = None,
+    address_line1: str | None = None,
+    area_locality: str | None = None,
+    postal_code: str | None = None,
+    landmark: str | None = None,
+    contact_phone: str | None = None,
     location: LocationData | None = None,
     image_path: str | None = None,
 ) -> WishlistOut:
@@ -138,6 +156,12 @@ def create_wishlist(
         approximate_price=approximate_price,
         address=address.strip(),
         address_details=address_details.strip() if address_details and address_details.strip() else None,
+        recipient_name=recipient_name.strip() if recipient_name and recipient_name.strip() else None,
+        address_line1=address_line1.strip() if address_line1 and address_line1.strip() else None,
+        area_locality=area_locality.strip() if area_locality and area_locality.strip() else None,
+        postal_code=postal_code.strip() if postal_code and postal_code.strip() else None,
+        landmark=landmark.strip() if landmark and landmark.strip() else None,
+        contact_phone=contact_phone.strip() if contact_phone and contact_phone.strip() else None,
         location_place_id=location.place_id if location else None,
         location_formatted=location.formatted_address if location else None,
         city=location.city if location else None,
@@ -182,6 +206,13 @@ def update_organization_wish(
     address: str | None = None,
     address_details: str | None = None,
     address_details_provided: bool = False,
+    recipient_name: str | None = None,
+    address_line1: str | None = None,
+    area_locality: str | None = None,
+    postal_code: str | None = None,
+    landmark: str | None = None,
+    contact_phone: str | None = None,
+    structured_address_provided: bool = False,
     location: LocationData | None = None,
     location_provided: bool = False,
     image_path: str | None = None,
@@ -231,6 +262,19 @@ def update_organization_wish(
         wish.address_details = (
             address_details.strip() if address_details and address_details.strip() else None
         )
+    if structured_address_provided:
+        if recipient_name is not None:
+            wish.recipient_name = recipient_name.strip() or None
+        if address_line1 is not None:
+            wish.address_line1 = address_line1.strip() or None
+        if area_locality is not None:
+            wish.area_locality = area_locality.strip() or None
+        if postal_code is not None:
+            wish.postal_code = postal_code.strip() or None
+        if landmark is not None:
+            wish.landmark = landmark.strip() or None
+        if contact_phone is not None:
+            wish.contact_phone = contact_phone.strip() or None
     if location_provided:
         wish.location_place_id = location.place_id if location else None
         wish.location_formatted = location.formatted_address if location else None

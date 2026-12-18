@@ -6,8 +6,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from app.api.routes.addresses import upsert_user_delivery_address
 from app.models.organization_application import ApplicationStatus, OrganizationApplication
 from app.models.user import User, UserRole
+from app.schemas.address import DeliveryAddressInput
 from app.schemas.location import LocationData
 
 
@@ -23,6 +25,7 @@ def submit_organization_application(
     organization_name: str,
     description: str | None,
     location: LocationData | None = None,
+    delivery_address: DeliveryAddressInput | None = None,
 ) -> OrganizationApplication:
     if user.role == UserRole.ORGANIZATION.value:
         raise HTTPException(
@@ -42,17 +45,24 @@ def submit_organization_application(
             detail="You have already submitted an organization application.",
         )
 
+    addr = delivery_address
     application = OrganizationApplication(
         user_id=user.id,
         organization_name=organization_name.strip(),
         description=description.strip() if description and description.strip() else None,
-        location_place_id=location.place_id if location else None,
-        location_formatted=location.formatted_address if location else None,
-        city=location.city if location else None,
-        state=location.state if location else None,
-        country=location.country if location else None,
-        latitude=location.latitude if location else None,
-        longitude=location.longitude if location else None,
+        recipient_name=addr.recipient_name if addr else None,
+        address_line1=addr.address_line1 if addr else None,
+        area_locality=addr.area_locality if addr else None,
+        postal_code=addr.postal_code if addr else None,
+        landmark=addr.landmark if addr else None,
+        contact_phone=addr.phone if addr else None,
+        location_place_id=(addr.place_id if addr else None) or (location.place_id if location else None),
+        location_formatted=(addr.formatted_address if addr else None) or (location.formatted_address if location else None),
+        city=(addr.city if addr else None) or (location.city if location else None),
+        state=(addr.state if addr else None) or (location.state if location else None),
+        country=(addr.country if addr else None) or (location.country if location else None),
+        latitude=(addr.latitude if addr else None) or (location.latitude if location else None),
+        longitude=(addr.longitude if addr else None) or (location.longitude if location else None),
         status=ApplicationStatus.PENDING.value,
     )
     db.add(application)
@@ -66,6 +76,8 @@ def submit_organization_application(
         ) from exc
 
     db.refresh(application)
+    if addr is not None:
+        upsert_user_delivery_address(db=db, user_id=user.id, payload=addr)
     return application
 
 

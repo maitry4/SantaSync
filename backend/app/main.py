@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api.routes import admin, auth, events, memories, organization_wishlists, organizations, wishes
+from app.api.routes import addresses, admin, auth, events, locations, memories, organization_wishlists, organizations, wishes
 from app.core.config import get_settings
 
 settings = get_settings()
@@ -25,6 +25,8 @@ app.add_middleware(
 )
 
 app.include_router(auth.router, prefix="/api")
+app.include_router(addresses.router, prefix="/api")
+app.include_router(locations.router, prefix="/api")
 app.include_router(organizations.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
 app.include_router(organization_wishlists.router, prefix="/api")

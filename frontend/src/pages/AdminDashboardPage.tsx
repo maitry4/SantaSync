@@ -137,9 +137,25 @@ export default function AdminDashboardPage() {
                   Applicant: <strong>{app.applicant_name}</strong> ({app.applicant_email})
                 </p>
 
-                {(app.location_formatted || app.city) && (
+                {(app.address_line1 || app.location_formatted || app.city) && (
                   <p className="text-sm text-cocoa/80">
-                    Location: <strong>{app.location_formatted || [app.city, app.state, app.country].filter(Boolean).join(', ')}</strong>
+                    Address:{' '}
+                    <strong>
+                      {app.address_line1
+                        ? [
+                            app.recipient_name,
+                            app.address_line1,
+                            app.area_locality,
+                            app.city,
+                            app.state,
+                            app.postal_code,
+                            app.country,
+                          ]
+                            .filter(Boolean)
+                            .join(', ')
+                        : app.location_formatted || [app.city, app.state, app.country].filter(Boolean).join(', ')}
+                    </strong>
+                    {app.contact_phone ? ` · Phone: ${app.contact_phone}` : ''}
                   </p>
                 )}
 

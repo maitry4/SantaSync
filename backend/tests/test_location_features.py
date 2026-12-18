@@ -1,20 +1,21 @@
 from datetime import date, timedelta
 from decimal import Decimal
+import json
 import uuid
 
-from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 import pytest
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.db.session import SessionLocal
 from app.main import app
 from app.models.user import User, UserRole
+from app.schemas.address import DeliveryAddressInput
 from app.schemas.auth import ProfileLocationUpdateRequest
 from app.schemas.event import EventCreateRequest
 from app.schemas.location import CityLocationData, LocationData
-from app.services import event_service
+from app.services import event_service, location_service
 from app.services.auth_provider import AuthIdentity, DevAuthProvider
 from app.services.organization_service import submit_organization_application
 from app.services.wishlist_service import (
@@ -330,3 +331,221 @@ def test_wish_delivery_address_preservation_and_privacy() -> None:
         assert bad_res.status_code == 422
     finally:
         _delete_users(org.id, supporter.id)
+
+
+def test_backend_location_endpoints_hide_api_key_and_support_google_and_mock(monkeypatch: pytest.MonkeyPatch) -> None:
+    user = _create_user(UserRole.USER, "Location Tester")
+    client = TestClient(app)
+
+    try:
+        # Unauthenticated request is rejected
+        unauth = client.post(
+            "/api/locations/autocomplete",
+            json={"query": "Bengaluru", "mode": "city", "session_token": "tok-unauth"},
+        )
+        assert unauth.status_code == 401
+
+        # Mock mode works without an API key
+        mock_settings = Settings(LOCATION_PROVIDER_MODE="mock", GOOGLE_MAPS_API_KEY="secret-never-leak")
+        app.dependency_overrides[get_settings] = lambda: mock_settings
+
+        auto_res = client.post(
+            "/api/locations/autocomplete",
+            headers=_auth_headers_for(user),
+            json={"query": "Bengaluru", "mode": "city", "session_token": "tok-1234"},
+        )
+        assert auto_res.status_code == 200
+        assert len(auto_res.json()) >= 1
+        assert "secret-never-leak" not in json.dumps(auto_res.json())
+
+        details_res = client.get(
+            "/api/locations/details/mock-blr-city?mode=city&session_token=tok-1234",
+            headers=_auth_headers_for(user),
+        )
+        assert details_res.status_code == 200
+        assert details_res.json()["city"] == "Bengaluru"
+        assert details_res.json()["latitude"] is None
+        assert "secret-never-leak" not in json.dumps(details_res.json())
+
+        # Google mode calls Google Places server-side using GOOGLE_MAPS_API_KEY
+        captured_headers: dict[str, str] = {}
+
+        def fake_google_request(req) -> dict[str, object]:
+            captured_headers.update(dict(req.header_items()))
+            if "places:autocomplete" in req.full_url:
+                return {
+                    "suggestions": [
+                        {
+                            "placePrediction": {
+                                "placeId": "ChIJ-google-1",
+                                "text": {"text": "Indiranagar, Bengaluru, India"},
+                                "structuredFormat": {
+                                    "mainText": {"text": "Indiranagar"},
+                                    "secondaryText": {"text": "Bengaluru, India"},
+                                },
+                            }
+                        }
+                    ]
+                }
+            return {
+                "id": "ChIJ-google-1",
+                "formattedAddress": "100 Feet Rd, Indiranagar, Bengaluru, Karnataka 560038, India",
+                "addressComponents": [
+                    {"longText": "Indiranagar", "types": ["sublocality_level_1"]},
+                    {"longText": "Bengaluru", "types": ["locality"]},
+                    {"longText": "Karnataka", "types": ["administrative_area_level_1"]},
+                    {"longText": "560038", "types": ["postal_code"]},
+                    {"longText": "India", "types": ["country"]},
+                ],
+                "location": {"latitude": 12.9784, "longitude": 77.6408},
+            }
+
+        monkeypatch.setattr(location_service, "_perform_google_request", fake_google_request)
+        google_settings = Settings(LOCATION_PROVIDER_MODE="google", GOOGLE_MAPS_API_KEY="server-only-key-xyz")
+        app.dependency_overrides[get_settings] = lambda: google_settings
+
+        g_auto = client.post(
+            "/api/locations/autocomplete",
+            headers=_auth_headers_for(user),
+            json={"query": "Indiranagar", "mode": "address", "session_token": "tok-g-1"},
+        )
+        assert g_auto.status_code == 200
+        assert g_auto.json()[0]["place_id"] == "ChIJ-google-1"
+        assert captured_headers.get("X-goog-api-key") == "server-only-key-xyz"
+        assert "server-only-key-xyz" not in json.dumps(g_auto.json())
+
+        g_det = client.get(
+            "/api/locations/details/ChIJ-google-1?mode=address&session_token=tok-g-1",
+            headers=_auth_headers_for(user),
+        )
+        assert g_det.status_code == 200
+        det_json = g_det.json()
+        assert det_json["area_locality"] == "Indiranagar"
+        assert det_json["postal_code"] == "560038"
+        assert det_json["city"] == "Bengaluru"
+        assert "server-only-key-xyz" not in json.dumps(det_json)
+    finally:
+        app.dependency_overrides.clear()
+        _delete_users(user.id)
+
+
+def test_complete_delivery_address_persistence_and_user_isolation() -> None:
+    alice = _create_user(UserRole.USER, "Alice")
+    bob = _create_user(UserRole.USER, "Bob")
+    client = TestClient(app)
+
+    try:
+        alice_payload = DeliveryAddressInput(
+            recipient_name="Alice Sharma",
+            address_line1="Flat 302, Pinecrest Apartments, 100 Feet Road",
+            area_locality="Indiranagar",
+            city="Bengaluru",
+            state="Karnataka",
+            postal_code="560038",
+            country="India",
+            landmark="Near Metro Station",
+            phone="+91 98765 43210",
+        )
+
+        # Save Alice's complete delivery address
+        put_res = client.put(
+            "/api/addresses/me",
+            headers=_auth_headers_for(alice),
+            json=alice_payload.model_dump(),
+        )
+        assert put_res.status_code == 200
+        assert put_res.json()["postal_code"] == "560038"
+        assert put_res.json()["phone"] == "+91 98765 43210"
+
+        # Persists on subsequent GET (simulating new session / re-login)
+        get_alice = client.get("/api/addresses/me", headers=_auth_headers_for(alice))
+        assert get_alice.status_code == 200
+        assert get_alice.json()["address_line1"] == "Flat 302, Pinecrest Apartments, 100 Feet Road"
+
+        # Bob cannot see Alice's private delivery address
+        get_bob = client.get("/api/addresses/me", headers=_auth_headers_for(bob))
+        assert get_bob.status_code == 200
+        assert get_bob.json() is None
+
+        # Alice's address is never exposed to Secret Santa co-participants
+        with SessionLocal() as db:
+            ev = event_service.create_event(
+                db=db,
+                host_user=alice,
+                payload=EventCreateRequest(
+                    name="Address Privacy Event",
+                    budget=Decimal("1000.00"),
+                    currency="INR",
+                    joining_deadline=date.today() + timedelta(days=1),
+                    exchange_date=date.today() + timedelta(days=4),
+                ),
+            )
+            event_service.join_event_by_code(db, bob, ev.invite_code)
+            participants = event_service.list_event_participants(db, ev.id, bob.id)
+            assert "98765" not in json.dumps([p.model_dump(mode="json") for p in participants])
+            assert "Pinecrest" not in json.dumps([p.model_dump(mode="json") for p in participants])
+    finally:
+        _delete_users(alice.id, bob.id)
+
+
+def test_structured_wish_delivery_address_access_control() -> None:
+    org = _create_user(UserRole.ORGANIZATION, "Sunrise Shelter")
+    other_org = _create_user(UserRole.ORGANIZATION, "Other Shelter")
+    supporter = _create_user(UserRole.USER, "Kind Supporter")
+    client = TestClient(app)
+
+    try:
+        res = client.post(
+            "/api/organization/wishlists",
+            headers=_auth_headers_for(org),
+            data={
+                "title": "Warm Sweaters",
+                "approximate_price": "1200",
+                "recipient_name": "Sunrise Shelter Office",
+                "address_line1": "Plot 9, 4th Cross",
+                "area_locality": "Koramangala",
+                "location_city": "Bengaluru",
+                "location_state": "Karnataka",
+                "postal_code": "560034",
+                "location_country": "India",
+                "landmark": "Opposite Community Park",
+                "contact_phone": "+91 91234 56789",
+            },
+        )
+        assert res.status_code == 201
+        wish_data = res.json()
+        assert wish_data["recipient_name"] == "Sunrise Shelter Office"
+        assert wish_data["postal_code"] == "560034"
+        assert wish_data["contact_phone"] == "+91 91234 56789"
+
+        # Other organization cannot view this wish in its own dashboard
+        other_list = client.get("/api/organization/wishlists", headers=_auth_headers_for(other_org))
+        assert other_list.status_code == 200
+        assert all(w["id"] != wish_data["id"] for w in other_list.json())
+
+        # Public available wishes listing hides complete delivery address
+        avail_res = client.get("/api/wishes/available", headers=_auth_headers_for(supporter))
+        assert avail_res.status_code == 200
+        public_item = next(w for w in avail_res.json() if w["id"] == wish_data["id"])
+        assert "address" not in public_item
+        assert "address_line1" not in public_item
+        assert "contact_phone" not in public_item
+        assert public_item["city"] == "Bengaluru"
+
+        # Claiming user receives complete delivery address
+        claim_res = client.post(
+            f"/api/wishes/{wish_data['id']}/claim",
+            headers=_auth_headers_for(supporter),
+            json={
+                "expected_delivery_date": (date.today() + timedelta(days=2)).isoformat(),
+                "expected_delivery_time": "2:00 PM - 5:00 PM",
+            },
+        )
+        assert claim_res.status_code == 200
+        claimed = claim_res.json()
+        assert claimed["recipient_name"] == "Sunrise Shelter Office"
+        assert claimed["address_line1"] == "Plot 9, 4th Cross"
+        assert claimed["postal_code"] == "560034"
+        assert claimed["contact_phone"] == "+91 91234 56789"
+    finally:
+        _delete_users(org.id, other_org.id, supporter.id)

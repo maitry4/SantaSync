@@ -4,6 +4,7 @@ import uuid
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from app.models.organization_application import ApplicationStatus
+from app.schemas.address import DeliveryAddressInput
 from app.schemas.location import LocationData
 
 
@@ -11,6 +12,7 @@ class OrganizationApplyRequest(BaseModel):
     organization_name: str = Field(min_length=2, max_length=255)
     description: str | None = Field(default=None, max_length=1000)
     location: LocationData | None = None
+    delivery_address: DeliveryAddressInput | None = None
 
 
 class OrganizationApplicationOut(BaseModel):
@@ -20,6 +22,12 @@ class OrganizationApplicationOut(BaseModel):
     user_id: uuid.UUID
     organization_name: str
     description: str | None
+    recipient_name: str | None = None
+    address_line1: str | None = None
+    area_locality: str | None = None
+    postal_code: str | None = None
+    landmark: str | None = None
+    contact_phone: str | None = None
     location_place_id: str | None = None
     location_formatted: str | None = None
     city: str | None = None
@@ -36,6 +44,12 @@ class AdminApplicationOut(BaseModel):
     id: uuid.UUID
     organization_name: str
     description: str | None
+    recipient_name: str | None = None
+    address_line1: str | None = None
+    area_locality: str | None = None
+    postal_code: str | None = None
+    landmark: str | None = None
+    contact_phone: str | None = None
     location_formatted: str | None = None
     city: str | None = None
     state: str | None = None
