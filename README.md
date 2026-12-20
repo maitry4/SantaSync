@@ -6,6 +6,14 @@
 
 SantaSync brings people together through thoughtful gifting. It combines private Secret Santa events, charitable wish fulfilment, and shared event memories in one place.
 
+## 🎬 Project Demo
+
+Watch SantaSync in action:
+
+[![SantaSync – Project Demo](https://img.youtube.com/vi/y7F2Lhaa5nI/maxresdefault.jpg)](https://www.youtube.com/watch?v=y7F2Lhaa5nI)
+
+*Click the preview to watch the full demo.*
+
 ---
 
 ## 🎁 What is SantaSync?
@@ -17,10 +25,10 @@ SantaSync is built around three experiences:
 Organize Secret Santa without the usual spreadsheet chaos.
 
 - Create private Secret Santa events.
-- Invite friends to join using an event link.
+- Invite friends using an event link.
 - Set budgets and manage participant wishlists.
 - Add pairing restrictions.
-- Generate Secret Santa assignments while respecting restrictions.
+- Generate assignments while respecting restrictions.
 - Handle late arrivals and dropouts.
 - Keep assignments private so participants only see their own match.
 
@@ -39,11 +47,11 @@ Make gift-giving meaningful beyond your own circle.
 
 Turn a Secret Santa event into something worth remembering.
 
-- Participants upload their photos and received-gift photos.
-- Organizers can create an event memory slideshow.
+- Participants upload photos and received-gift photos.
+- Organizers can create event memory slideshows.
 - Generate personalized reveal cards.
 - Download individual cards or a ZIP containing all cards.
-- Share the memories outside SantaSync with the participants' consent.
+- Share memories outside SantaSync with participants' consent.
 
 ---
 
@@ -67,27 +75,27 @@ SantaSync brings these experiences together:
 
 SantaSync uses a React frontend, a FastAPI backend, and AWS-managed services for hosting, authentication, APIs, storage, and database infrastructure.
 
-### AWS architecture
+### AWS Architecture
 
 ```mermaid
 graph LR
-  User["Browser<br/>React + TypeScript + Vite"]
+    User["Browser<br/>React + TypeScript + Vite"]
 
-  User -->|"HTTPS"| Amplify["AWS Amplify Hosting"]
-  User -->|"Google OAuth 2.0 + PKCE"| Cognito["Amazon Cognito"]
+    User -->|"HTTPS"| Amplify["AWS Amplify Hosting"]
+    User -->|"Google OAuth 2.0 + PKCE"| Cognito["Amazon Cognito"]
 
-  User -->|"HTTPS + JWT"| API["Amazon API Gateway<br/>HTTP API"]
-  API --> Lambda["AWS Lambda<br/>FastAPI + Mangum"]
+    User -->|"HTTPS + JWT"| API["Amazon API Gateway<br/>HTTP API"]
+    API --> Lambda["AWS Lambda<br/>FastAPI + Mangum"]
 
-  Lambda -->|"JWT verification"| Cognito
-  Lambda -->|"SQLAlchemy + SSL"| RDS[("Amazon RDS<br/>PostgreSQL 16")]
-  Lambda -->|"Private objects<br/>Presigned URLs"| S3["Amazon S3"]
-  Lambda -->|"Application logs"| CW["Amazon CloudWatch"]
+    Lambda -->|"JWT verification"| Cognito
+    Lambda -->|"SQLAlchemy + SSL"| RDS[("Amazon RDS<br/>PostgreSQL 16")]
+    Lambda -->|"Private objects<br/>Presigned URLs"| S3["Amazon S3"]
+    Lambda -->|"Application logs"| CW["Amazon CloudWatch"]
 ```
 
-### AWS services
+### AWS Services
 
-| AWS service | Purpose |
+| AWS Service | Purpose |
 |---|---|
 | AWS Amplify Hosting | Frontend hosting |
 | Amazon Cognito | User authentication and Google OAuth |
@@ -97,29 +105,35 @@ graph LR
 | Amazon S3 | Private image and memory storage |
 | Amazon CloudWatch | Application logs and monitoring |
 
-The application uses a serverless backend architecture. The API is handled by API Gateway and Lambda, while PostgreSQL provides relational data storage.
+The application uses a serverless backend architecture. API requests are handled by API Gateway and Lambda, while PostgreSQL provides relational data storage.
 
 ---
 
 ## ⚙️ Engineering Highlights
 
-### Constraint-aware Secret Santa matching & post-draw rematching
+### Constraint-Aware Secret Santa Matching & Post-Draw Rematching
 
-The matching engine uses randomized backtracking for initial draws (with Minimum Remaining Values selection and forward checking) and a unified **Minimum-Cost Maximum-Flow** rematching engine (`rematch_secret_santa_assignments`) for post-draw participant changes:
+The matching engine uses randomized backtracking for initial draws, incorporating Minimum Remaining Values (MRV) selection and forward checking.
 
-- Supports **post-draw joining** (organizer-enabled, with `pending_rematch` wishlist & restriction setup before finalizing), **post-draw withdrawal**, and simultaneous joins/withdrawals.
-- Preserves existing valid assignments wherever possible (cost `0` to keep vs. cost `1` to change) while respecting all pairing restrictions and preventing self-assignment.
-- Versions assignments (`version`, `is_current`) for audit history and rolls back atomically if no valid rematch exists.
+For post-draw participant changes, it uses a unified **Minimum-Cost Maximum-Flow** rematching engine (`rematch_secret_santa_assignments`).
+
+Key capabilities:
+
+- Supports post-draw joining (organizer-enabled, with `pending_rematch` wishlist and restriction setup before finalization), post-draw withdrawal, and simultaneous joins and withdrawals.
+- Preserves existing valid assignments wherever possible (cost `0` to keep vs. cost `1` to change).
+- Respects all pairing restrictions and prevents self-assignment.
+- Versions assignments using `version` and `is_current` for audit history.
+- Rolls back atomically if no valid rematch exists.
 - Never exposes other participants' matches or full assignment mappings.
 
-### Safer event operations
+### Safer Event Operations
 
 - Database transactions protect important event operations.
 - Row-level locking helps prevent conflicting event lifecycle operations.
 - Assignment access is restricted to the authenticated participant.
-- Wish claiming uses a conditional database update to avoid multiple users claiming the same wish.
+- Wish claiming uses conditional database updates to prevent multiple users from claiming the same wish.
 
-### Private file storage
+### Private File Storage
 
 - Files are stored in private object storage.
 - Presigned URLs provide controlled access to uploaded files.
@@ -128,7 +142,7 @@ The matching engine uses randomized backtracking for initial draws (with Minimum
 
 ### Authentication
 
-- Google OAuth 2.0 authentication through Amazon Cognito.
+- Google OAuth 2.0 through Amazon Cognito.
 - Authorization Code flow with PKCE.
 - JWT verification using Cognito's public signing keys.
 - Role-based access for different application experiences.
@@ -160,7 +174,7 @@ The matching engine uses randomized backtracking for initial draws (with Minimum
 - Boto3
 - Mangum
 
-### Database and infrastructure
+### Database & Infrastructure
 
 - PostgreSQL 16
 - Docker
@@ -225,7 +239,7 @@ Make sure you have:
 - Docker Desktop
 - PostgreSQL tools (optional, useful for database inspection)
 
-### 1. Clone the repository
+### 1. Clone the Repository
 
 ```bash
 git clone https://github.com/maitry4/santasync.git
@@ -242,7 +256,7 @@ docker compose up -d
 
 Make sure your PostgreSQL database is available and the database configured in your backend environment exists.
 
-### 3. Configure the backend
+### 3. Configure the Backend
 
 Move into the backend directory:
 
@@ -268,7 +282,7 @@ COGNITO_CLIENT_ID=
 COGNITO_REGION=
 ```
 
-Use the actual environment variable names expected by the backend configuration. Do not commit credentials or secrets to Git.
+Use the actual environment variable names expected by the backend configuration. Never commit credentials or secrets to Git.
 
 Install dependencies:
 
@@ -300,7 +314,7 @@ The backend will be available at:
 http://localhost:8000
 ```
 
-### 4. Start the frontend
+### 4. Start the Frontend
 
 Open another terminal:
 
@@ -330,7 +344,7 @@ http://localhost:5173
 
 ## 🧪 Testing
 
-### Backend tests
+### Backend Tests
 
 From the `backend` directory:
 
@@ -338,7 +352,7 @@ From the `backend` directory:
 python -m pytest -v
 ```
 
-### Frontend tests
+### Frontend Tests
 
 From the `frontend` directory:
 
@@ -346,7 +360,7 @@ From the `frontend` directory:
 npm test
 ```
 
-### Frontend production build
+### Frontend Production Build
 
 ```bash
 npm run build
@@ -360,13 +374,13 @@ Tests cover important application behavior, including authentication, Secret San
 
 SantaSync is designed around AWS-managed services.
 
-The infrastructure configuration is maintained in:
+Infrastructure configuration:
 
 ```text
 infrastructure/template.yaml
 ```
 
-Frontend build and hosting configuration is maintained in:
+Frontend build and hosting configuration:
 
 ```text
 amplify.yml
@@ -374,19 +388,19 @@ amplify.yml
 
 The production architecture uses:
 
-1. **Amplify Hosting** for the frontend.
-2. **Cognito** for authentication.
-3. **API Gateway** to expose backend endpoints.
-4. **Lambda + Mangum** to run FastAPI.
-5. **RDS PostgreSQL** for persistent relational data.
-6. **S3** for private file storage.
-7. **CloudWatch** for application logs.
+1. **AWS Amplify Hosting** – Frontend hosting.
+2. **Amazon Cognito** – Authentication.
+3. **Amazon API Gateway** – Backend API endpoints.
+4. **AWS Lambda + Mangum** – Runs FastAPI.
+5. **Amazon RDS PostgreSQL** – Persistent relational storage.
+6. **Amazon S3** – Private file storage.
+7. **Amazon CloudWatch** – Application logging and monitoring.
 
-Deployment requires configuring the AWS resources, environment variables, OAuth settings, database connectivity, and storage permissions.
+Deployment requires configuring AWS resources, environment variables, OAuth settings, database connectivity, and storage permissions.
 
 ---
 
-## 🔐 Security and Privacy
+## 🔐 Security & Privacy
 
 SantaSync handles personal event information and uploaded memories, so privacy is an important part of the design.
 
@@ -394,14 +408,14 @@ SantaSync handles personal event information and uploaded memories, so privacy i
 - Event operations are protected by authentication and authorization.
 - Beneficiary information is not exposed in public wish listings.
 - File storage is private.
-- Presigned URLs are used for controlled file access.
-- Database operations use transactions where consistency matters.
+- Presigned URLs provide controlled file access.
+- Database transactions protect operations where consistency matters.
 - Sensitive configuration is kept outside source control.
 
 ---
 
-## 🎄 Built With
+## 🎄 Built With Purpose
 
-SantaSync is an independent project built with the goal of making gift exchanges easier and charitable giving more accessible.
+SantaSync is an independent project built with the goal of making gift exchanges easier, creating lasting memories, and making charitable giving more accessible.
 
-**Just Gifts. No Chaos.**
+**Just Gifts. No Chaos. A little Christmas magic, powered by AWS.** 🎅
